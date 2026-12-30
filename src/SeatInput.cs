@@ -10,13 +10,13 @@ using Microsoft.Win32.SafeHandles;
 class Meaning
 {
     [StructLayout(LayoutKind.Explicit, Size = 64)] struct Sizes { [FieldOffset(0)] public ushort Usage; [FieldOffset(2)] public ushort Page; [FieldOffset(4)] public ushort Input; [FieldOffset(6)] public ushort Output; [FieldOffset(8)] public ushort Feature; }
-    [StructLayout(LayoutKind.Explicit, Size = 72)] struct Value { [FieldOffset(2)] public byte Report; [FieldOffset(6)] public ushort Link; [FieldOffset(18)] public ushort Bits; [FieldOffset(40)] public int Min; }
+    [StructLayout(LayoutKind.Explicit, Size = 72)] struct Value { [FieldOffset(2)] public byte Report; [FieldOffset(6)] public ushort Link; [FieldOffset(15)] public byte Absolute; [FieldOffset(18)] public ushort Bits; [FieldOffset(40)] public int Min; }
 
-    [DllImport("hid", SetLastError = true)] static extern bool HidD_GetPreparsedData(SafeFileHandle file, out IntPtr about);
-    [DllImport("hid", SetLastError = true)] static extern bool HidD_FreePreparsedData(IntPtr about);
-    [DllImport("hid", SetLastError = true)] static extern bool HidD_SetNumInputBuffers(SafeFileHandle file, int count);
-    [DllImport("hid", SetLastError = true)] static extern bool HidD_GetFeature(SafeFileHandle file, byte[] report, int size);
-    [DllImport("hid", SetLastError = true)] static extern bool HidD_SetOutputReport(SafeFileHandle file, byte[] report, int size);
+    [DllImport("hid", SetLastError = true)] [return: MarshalAs(UnmanagedType.U1)] static extern bool HidD_GetPreparsedData(SafeFileHandle file, out IntPtr about);
+    [DllImport("hid", SetLastError = true)] [return: MarshalAs(UnmanagedType.U1)] static extern bool HidD_FreePreparsedData(IntPtr about);
+    [DllImport("hid", SetLastError = true)] [return: MarshalAs(UnmanagedType.U1)] static extern bool HidD_SetNumInputBuffers(SafeFileHandle file, int count);
+    [DllImport("hid", SetLastError = true)] [return: MarshalAs(UnmanagedType.U1)] static extern bool HidD_GetFeature(SafeFileHandle file, byte[] report, int size);
+    [DllImport("hid", SetLastError = true)] [return: MarshalAs(UnmanagedType.U1)] static extern bool HidD_SetOutputReport(SafeFileHandle file, byte[] report, int size);
     [DllImport("hid")] static extern int HidP_GetCaps(IntPtr about, out Sizes sizes);
     [DllImport("hid")] static extern int HidP_GetSpecificValueCaps(int type, ushort page, ushort link, ushort usage, [Out] Value[] values, ref ushort count, IntPtr about);
     [DllImport("hid")] static extern int HidP_GetUsagesEx(int type, ushort link, [Out] uint[] usages, ref int count, IntPtr about, byte[] report, int size);
@@ -41,9 +41,10 @@ class Meaning
 
     Value? Find(int type, uint usage) { var one = new Value[1]; ushort count = 1; HidP_GetSpecificValueCaps(type, (ushort)(usage >> 16), 0, (ushort)usage, one, ref count, about); return count == 0 || one[0].Bits == 0 ? null : (Value?)one[0]; }
 
+    // A touchpad tells where the finger is, not how far it moved: that is not a mouse
     public Func<byte[], int> Axis(uint usage)
     {
-        var axis = Find(Input, usage); if (axis == null) return report => 0; var empty = axis.Value.Min < 0 ? 32 - axis.Value.Bits : 0;
+        var axis = Find(Input, usage); if (axis == null || axis.Value.Absolute != 0) return report => 0; var empty = axis.Value.Min < 0 ? 32 - axis.Value.Bits : 0;
         return report => { uint v; return HidP_GetUsageValue(Input, (ushort)(usage >> 16), 0, (ushort)usage, out v, about, report, report.Length) == Ok ? (int)v << empty >> empty : 0; };
     }
 
@@ -67,13 +68,13 @@ class Meaning
 
 class Wheel
 {
-    const int Notch = 120; readonly Meaning meaning; readonly uint usage; readonly Func<byte[], int> axis; int steps, rest;
+    const int Notch = 120; readonly Meaning meaning; readonly uint usage; readonly Func<byte[], int> axis; int steps, asked, rest;
     public Wheel(Meaning meaning, uint usage) { this.meaning = meaning; this.usage = usage; axis = meaning.Axis(usage); }
 
     // Asked when the wheel turns for the first time: a Bluetooth mouse can take seconds to answer
     public int Turned(byte[] report)
     {
-        var way = axis(report); if (way == 0) return 0; if (steps == 0) steps = meaning.StepsInNotch(usage);
+        var way = axis(report); if (way == 0) return 0; if (steps == 0 && asked++ < 3) steps = meaning.StepsInNotch(usage);
         var inNotch = Math.Max(1, steps); rest += way * Notch; var turn = rest / inNotch; rest -= turn * inNotch; return turn;
     }
 }
@@ -129,6 +130,8 @@ class SeatInput
         return u >= 4 && u < 30 ? Letters[u - 4] : u >= 30 && u < 0x3a ? Rest[u - 30] : u >= 0x3a && u < 0x3a + Upper.Length ? Upper[u - 0x3a] : u >= 0xe0 && u <= 0xe7 ? Modifiers[u - 0xe0] : 0;
     }
 
+    static bool Repeats(uint usage) { const uint VolumeUp = 0xc00e9, VolumeDown = 0xc00ea, Modifiers = 0x700e0; return usage == VolumeUp || usage == VolumeDown || usage >> 16 == 7 && usage < Modifiers; }
+
     void Change(uint usage, bool down)
     {
         if (usage >> 16 == 9)
@@ -137,7 +140,7 @@ class SeatInput
             return;
         }
         int scan = Scan(usage); if (scan == 0) return; if (down) Locks.Press(usage);
-        var key = scan & 0xff | (scan > 0xff ? Extended : 0); Count(SeatLink.LinkKey(key, down ? 1 : 0, 0)); if ((usage & 0xffff) >= 0xe0) return;
+        var key = scan & 0xff | (scan > 0xff ? Extended : 0); Count(SeatLink.LinkKey(key, down ? 1 : 0, 0)); if (!Repeats(usage)) return;
         if (down) { held = key; repeat.Change(RepeatAfter, RepeatEvery); } else if (held == key) { held = 0; repeat.Change(-1, -1); }
     }
 

@@ -17,8 +17,9 @@ as leads, not as laws. Where something is a guess, it says so.
   `0x80070005`. Our service therefore starts a small process in the user's session.
 - `WTSGetChildSessionId` also answers only inside the parent session, and `qwinsta` without administrator rights does not list the child.
 - A second sign-in of the *same* user runs that user's whole autostart again. Use a separate account.
-- After a dropped connection the session comes back locked. To enter a child session the user does not need to be in *Remote
-  Desktop Users*; to **unlock** it they do. Without the group the lock screen says "the user has not been granted the requested logon type".
+- After a dropped connection the session comes back locked. Entering a child session needs no special right, **unlocking** it does: without it the lock screen
+  says "the user has not been granted the requested logon type". The group *Remote Desktop Users* carries that right, but Windows Home has no such group. Give the
+  account `SeRemoteInteractiveLogonRight` itself (`LsaAddAccountRights`), that is enough.
 - Desktop scale can be set only by the client, before connecting.
 
 ## FreeRDP as the client

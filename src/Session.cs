@@ -31,7 +31,11 @@ static class Session
     [DllImport("wtsapi32", SetLastError = true)] static extern bool WTSQuerySessionInformationW(IntPtr server, uint session, int what, out IntPtr answer, out int size);
     [DllImport("wtsapi32")] static extern void WTSFreeMemory(IntPtr memory);
     [DllImport("wtsapi32", SetLastError = true)] static extern bool WTSEnableChildSessions(bool enable);
-    [DllImport("netapi32", CharSet = CharSet.Unicode)] static extern int NetLocalGroupAddMembers(string server, string group, int level, ref IntPtr sid, int count);
+    [StructLayout(LayoutKind.Sequential)] struct LsaAbout { public int Size; public IntPtr Root, Name; public int Attributes; public IntPtr Security, Quality; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct LsaText { public ushort Length, Room; [MarshalAs(UnmanagedType.LPWStr)] public string Text; }
+    [DllImport("advapi32")] static extern uint LsaOpenPolicy(IntPtr system, ref LsaAbout about, int access, out IntPtr policy);
+    [DllImport("advapi32")] static extern uint LsaAddAccountRights(IntPtr policy, byte[] who, LsaText[] rights, int count);
+    [DllImport("advapi32")] static extern uint LsaClose(IntPtr policy);
     [DllImport("wtsapi32", SetLastError = true)] static extern bool WTSIsChildSessionsEnabled(out bool enabled);
     [DllImport("userenv", SetLastError = true)] static extern bool CreateEnvironmentBlock(out IntPtr block, IntPtr token, bool inherit);
     [DllImport("userenv")] static extern bool DestroyEnvironmentBlock(IntPtr block);
@@ -58,15 +62,14 @@ static class Session
         try { return Marshal.ReadInt32(answer) == Off; } finally { WTSFreeMemory(answer); }
     }
 
-    // Signing in works without this group, but unlocking the seat after a dropped connection does not.
+    // Signing in works without this right, but unlocking the seat after a dropped connection does not. On Windows Pro the group
+    // Remote Desktop Users carries it, Home has no such group.
     public static void AllowUnlock(SecurityIdentifier who)
     {
-        const int AlreadyThere = 1378; string group;
-        try { group = ((NTAccount)new SecurityIdentifier(WellKnownSidType.BuiltinRemoteDesktopUsersSid, null).Translate(typeof(NTAccount))).Value.Split('\\')[1]; }
-        catch (IdentityNotMappedException) { Files.Note("this Windows has no group Remote Desktop Users: signing in goes on, unlocking after a dropped connection may not work"); return; }
-        var raw = new byte[who.BinaryLength]; who.GetBinaryForm(raw, 0); var sid = Marshal.AllocHGlobal(raw.Length); Marshal.Copy(raw, 0, sid, raw.Length);
-        var answer = NetLocalGroupAddMembers(null, group, 0, ref sid, 1); Marshal.FreeHGlobal(sid);
-        if (answer != AlreadyThere) Files.Note(who + " added to " + group + ": " + answer);
+        const int CreateAccount = 0x10, LookupNames = 0x800; const string Right = "SeRemoteInteractiveLogonRight"; var about = new LsaAbout { Size = Marshal.SizeOf(typeof(LsaAbout)) }; IntPtr policy;
+        var raw = new byte[who.BinaryLength]; who.GetBinaryForm(raw, 0); var error = LsaOpenPolicy(IntPtr.Zero, ref about, CreateAccount | LookupNames, out policy);
+        if (error == 0) { error = LsaAddAccountRights(policy, raw, new[] { new LsaText { Length = (ushort)(Right.Length * 2), Room = (ushort)(Right.Length * 2 + 2), Text = Right } }, 1); LsaClose(policy); }
+        if (error != 0) Files.Note(who + " did not get the right to unlock the seat, code " + error.ToString("x8"));
     }
 
     public static bool Locked(uint session)

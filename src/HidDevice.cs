@@ -47,8 +47,8 @@ static class HidDevice
 
     static object Known(string instance, string value) { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + instance)) return k == null ? null : k.GetValue(value); }
     static string Service(string part) { return (string)Known(part, "Service") ?? ""; }
-    static bool Any(string part, params string[] kinds) { return ((string[])Known(part, "HardwareID") ?? new string[0]).Any(h => kinds.Any(k => h.Equals("HID_DEVICE_SYSTEM_" + k, StringComparison.OrdinalIgnoreCase))); }
-    static bool Driven(string part) { return Any(part, "MOUSE", "KEYBOARD"); }
+    static bool Any(string part, params string[] kinds) { return ((string[])Known(part, "HardwareID") ?? new string[0]).Any(h => kinds.Any(k => h.Equals("HID_DEVICE_" + k, StringComparison.OrdinalIgnoreCase))); }
+    static bool Driven(string part) { return Any(part, "SYSTEM_MOUSE", "SYSTEM_KEYBOARD"); }
 
     // The full name of what is on the other end of the cable or of the radio. null: neither USB nor Bluetooth
     public static string Name(IEnumerable<string> above)
@@ -69,7 +69,8 @@ static class HidDevice
 
     public static bool Is(string id, string full) { return full != null && (full.Equals(id, StringComparison.OrdinalIgnoreCase) || full.StartsWith(id + "@", StringComparison.OrdinalIgnoreCase)); }
 
-    static List<string> Everything() { return Present("HID").Where(p => Any(p, "MOUSE", "KEYBOARD", "CONSUMER", "CONTROL")).ToList(); }
+    // Touchpad: a keyboard with a precision touchpad does not work as a mouse here, but it must not move the cursor of the first person
+    static List<string> Everything() { const string Touchpad = "UP:000D_U:0005"; return Present("HID").Where(p => Driven(p) || Any(p, "SYSTEM_CONSUMER", "SYSTEM_CONTROL", Touchpad)).ToList(); }
 
     // The shortest name that still means this device only
     public static string NameOf(string door)

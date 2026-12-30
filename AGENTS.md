@@ -141,7 +141,7 @@ Read `service.log` first, then `log\link.log` and `log\freerdp.log`.
 
 `C:\ProgramData\Seat\seat.json` holds the settings after the install and can be edited there while the seat is closed.
 
-Uninstall: Settings > Apps, or `SecondSeatSetup.exe /remove /quiet`. It leaves the account in *Remote Desktop Users* and leaves the account itself.
+Uninstall: Settings > Apps, or `SecondSeatSetup.exe /remove /quiet`. It leaves the account itself and its right to unlock a remote session.
 
 Stuck, or fixed something others will hit too? Open an issue or a pull request at github.com/cziberpv/second-seat with the Windows build, the end of
 `service.log` and what you changed. Remove account names from the logs first, and ask the person before posting.

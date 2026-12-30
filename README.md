@@ -59,7 +59,7 @@ A tray icon opens and closes it, in English and 15 other languages; [one more](s
 |---|---|
 | Two registry values: `DWMFRAMEINTERVAL` = 15, `PromptOnSecureDesktop` = 0 (UAC prompts are not dimmed, otherwise they would black out both seats) | The `Seat` service, the tray icon in autostart and a shortcut in your Start menu |
 | Child sessions are enabled | Crash dumps for `svchost.exe`, kept in `ProgramData\Seat\crash` |
-| The seat's monitor is moved to touch yours only at a corner, so your mouse cannot wander there | The other user in *Remote Desktop Users*; uninstalling does **not** remove this one |
+| The seat's monitor is moved to touch yours only at a corner, so your mouse cannot wander there | The other user may unlock a remote session (`SeRemoteInteractiveLogonRight`); uninstalling does **not** take this one back |
 | The seat's keyboard and mouse use the UmPass driver, a part of Windows that does nothing | |
 
 ## What it does in practice
@@ -77,11 +77,12 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 
 - **Two seats, not more.** Windows allows one active child session.
 - The seat lives inside your session: sign out and it closes.
-- **Windows build matters.** Signing in a *different* user was refused on 26300.9457 and works on 26300.9974. We tested only Windows 11 Pro. On Windows 11 Home there is one report that the seat opens; Home has no *Remote Desktop Users* group, so unlocking after a dropped connection may not work there.
+- **Windows build matters.** Signing in a *different* user was refused on 26300.9457 and works on 26300.9974. We tested only Windows 11 Pro. On Windows 11 Home there is one report that the seat opens; we have not tried it ourselves yet.
 - The second account needs a password.
 - Games can tell that they run in a remote session (`SM_REMOTESESSION`). WoW and Factorio do not mind. Kernel anti-cheats: not tested.
 - Bluetooth is experimental: it works with a virtual Bluetooth mouse and keyboard in a test machine, we have not tried real ones. A cable or their own USB receiver is the safe choice.
 - A mouse that shares a USB receiver with yours does not work. Two identical keyboards or mice are told apart by their USB port: after moving the second person's one to another port, press *Find* again.
+- A precision touchpad on the second person's keyboard does not move their cursor.
 - Only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
 - Not tested: Win+L, sleep. Other people's hardware: one report so far, [everything works](https://github.com/cziberpv/second-seat/pull/1).
 - The binaries are not signed, so Windows warns about an unknown publisher. Defender's machine learning sometimes takes them for a trojan: a small unsigned

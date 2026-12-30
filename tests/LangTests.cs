@@ -37,9 +37,9 @@ static class LangTests
         CultureInfo.CurrentUICulture = new CultureInfo("ru-RU");
         var program = string.Join("\n", Directory.GetFiles(a[0], "*.cs").Select(File.ReadAllText)); foreach (var file in Directory.GetFiles(Path.Combine(a[0], "lang"), "*.txt")) Lines(file, program);
         Speaks("en-US", null, a[0]); Speaks("sw-KE", null, a[0]); Speaks("de-AT", "de.txt", a[0]); Speaks("pt-BR", "pt.txt", a[0]); Speaks("zh-CN", "zh-Hans.txt", a[0]); foreach (var file in Directory.GetFiles(Path.Combine(a[0], "lang"), "*.txt")) Speaks(Path.GetFileNameWithoutExtension(file), Path.GetFileName(file), a[0]);
-        Says("Exit", "Выход"); Says("since 10:27", "с 10:27"); Says("something new", "something new"); Says("", "");
+        Says("Quit the program", "Выйти из программы"); Says("since 10:27", "с 10:27"); Says("something new", "something new"); Says("", "");
         Says("Windows did not let Player2 in within 60 s", "Windows не впустила Player2 за 60 с"); Says("Windows did not let Player2 in, code 0002000c", "Windows не впустила Player2, код 0002000c");
-        Says("This device is not connected through USB. Bluetooth does not work, a cable or a USB receiver does.", "Это устройство подключено не по USB. Bluetooth не подойдёт, нужен провод или USB-приёмник.");
+        Says("This device is not connected through USB or Bluetooth.", "Это устройство подключено не по USB и не по Bluetooth.");
         foreach (var w in wrong) Console.WriteLine(w); Console.WriteLine(wrong.Count == 0 ? "Language tests passed." : wrong.Count + " wrong"); return wrong.Count == 0 ? 0 : 1;
     }
 }

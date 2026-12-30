@@ -13,7 +13,7 @@ copy /y "%rdp%\dist\bin\*.dll" ..\dist >nul & copy /y "%rdp%\ssl\bin\*.dll" ..\d
 cl /nologo /D_CRT_SECURE_NO_WARNINGS /EHsc /std:c++17 /O2 /MT /utf-8 /Fo%TEMP%\ /Fe..\dist\seateye.exe seateye.cpp %TEMP%\version.res user32.lib gdi32.lib dwmapi.lib winmm.lib /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup || exit /b 1
 set csc=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
 set opt=/nologo /nowarn:0649 /utf8output /codepage:65001 /platform:x64 /target:winexe /win32icon:seat.ico /r:System.Web.Extensions.dll /r:System.ServiceProcess.dll /r:System.Security.dll
-set seat=Version.cs SeatTray.cs SeatService.cs SeatLink.cs SeatInput.cs SeatDoor.cs SeatPause.cs Session.cs UsbDevice.cs Lang.cs
+set seat=Version.cs SeatTray.cs SeatService.cs SeatLink.cs SeatInput.cs SeatDoor.cs SeatPause.cs Session.cs HidDevice.cs Lang.cs
 set lang=
 for %%f in (lang\*.txt) do call set lang=%%lang%% /resource:%%f,%%~nxf
 %csc% %opt% /out:..\dist\Seat.exe %lang% %seat% || exit /b 1

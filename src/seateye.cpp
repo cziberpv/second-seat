@@ -11,7 +11,7 @@
 static FILE* out;
 static std::map<std::string, int> tally;
 static long relX, relY;
-struct Seen { long long at; long x; bool absolute, device; }; static std::vector<Seen> seen; static std::string typed;
+struct Seen { long long at; long x; bool absolute, device; }; static std::vector<Seen> seen; static std::string typed; static long wheel;
 static long long now() { LARGE_INTEGER c; QueryPerformanceCounter(&c); return c.QuadPart; }
 
 static void count(const std::string& what) { if (tally[what]++ < 3) { SYSTEMTIME t; GetLocalTime(&t); fprintf(out, "%02u:%02u:%02u.%03u %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, what.c_str()); fflush(out); } }
@@ -21,7 +21,7 @@ static std::string deviceName(HANDLE h) {
 }
 
 static LRESULT CALLBACK mouseHook(int code, WPARAM w, LPARAM l) {
-    auto m = (MSLLHOOKSTRUCT*)l; if (code >= 0) count(std::string("hook mouse ") + (w == WM_MOUSEMOVE ? "move" : "button/wheel") + ((m->flags & LLMHF_INJECTED) ? " INJECTED" : " real"));
+    auto m = (MSLLHOOKSTRUCT*)l; if (code >= 0 && w == WM_MOUSEWHEEL) wheel += (short)HIWORD(m->mouseData); if (code >= 0) count(std::string("hook mouse ") + (w == WM_MOUSEMOVE ? "move" : "button/wheel") + ((m->flags & LLMHF_INJECTED) ? " INJECTED" : " real"));
     return CallNextHookEx(nullptr, code, w, l);
 }
 
@@ -71,5 +71,5 @@ int main(int argc, char** argv) {
     SetWindowsHookExA(WH_MOUSE_LL, mouseHook, GetModuleHandleA(nullptr), 0); SetWindowsHookExA(WH_KEYBOARD_LL, keyHook, GetModuleHandleA(nullptr), 0); SetTimer(w, 1, 200, nullptr);
     POINT p; GetCursorPos(&p); fprintf(out, "cursor %ld,%ld\n", p.x, p.y); fflush(out); ULONGLONG end = GetTickCount64() + seconds * 1000ull;
     for (MSG m; GetTickCount64() < end && GetMessageA(&m, nullptr, 0, 0) > 0;) DispatchMessageA(&m);
-    GetCursorPos(&p); fprintf(out, "cursor %ld,%ld; relative total %ld,%ld\n", p.x, p.y, relX, relY); for (auto& t : tally) fprintf(out, "%6d %s\n", t.second, t.first.c_str()); fprintf(out, "screen %dx%d dpi %u\ntyped %s\n", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), GetDpiForSystem(), typed.c_str()); long long f; QueryPerformanceFrequency((LARGE_INTEGER*)&f); fprintf(out, "frequency %lld\n", f); for (auto& e : seen) fprintf(out, "seen %lld %ld %d %d\n", e.at, e.x, e.absolute, e.device); fprintf(out, "end\n"); fclose(out); return 0;
+    GetCursorPos(&p); fprintf(out, "cursor %ld,%ld; relative total %ld,%ld; wheel %ld\n", p.x, p.y, relX, relY, wheel); for (auto& t : tally) fprintf(out, "%6d %s\n", t.second, t.first.c_str()); fprintf(out, "screen %dx%d dpi %u\ntyped %s\n", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), GetDpiForSystem(), typed.c_str()); long long f; QueryPerformanceFrequency((LARGE_INTEGER*)&f); fprintf(out, "frequency %lld\n", f); for (auto& e : seen) fprintf(out, "seen %lld %ld %d %d\n", e.at, e.x, e.absolute, e.device); fprintf(out, "end\n"); fclose(out); return 0;
 }

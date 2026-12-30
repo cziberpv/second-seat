@@ -24,11 +24,13 @@ static class SeatLink
 
     [DllImport("wtsapi32", SetLastError = true)] static extern bool WTSGetChildSessionId(out uint id);
 
+    static StreamWriter service; public static void Ask(string what) { lock (service) service.WriteLine(what); }
+
     static uint? Child() { uint id; return WTSGetChildSessionId(out id) && id != uint.MaxValue ? (uint?)id : null; }
 
     public static void Run(string pipeName, string logs)
     {
-        var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous); pipe.Connect(10000); var from = Pipes.Reader(pipe); var to = Pipes.Writer(pipe);
+        var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous); pipe.Connect(10000); var from = Pipes.Reader(pipe); service = Pipes.Writer(pipe);
         var order = from.ReadLine(); if (order == null) return;
 
         Presence.Watch(); Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.High;
@@ -36,11 +38,11 @@ static class SeatLink
         const int NobodyListens = 0x2000c; int why; var patience = Stopwatch.StartNew(); // TermService is "running" a few seconds before it starts to listen
         do { why = LinkOpen(Path.Combine(logs, "link.log"), (string)seat["user"], (string)seat["password"], size[0], size[1], Convert.ToInt32(seat["scale"]), (string)seat["sound"], (string)seat["tune"]); }
         while (why == NobodyListens && patience.Elapsed.TotalSeconds < 20 && Pause(500));
-        if (why != 0) { to.WriteLine("error Windows did not let " + seat["user"] + " in, code " + why.ToString("x8")); return; }
+        if (why != 0) { Ask("error Windows did not let " + seat["user"] + " in, code " + why.ToString("x8")); return; }
 
         new Thread(() => { try { string line; while ((line = from.ReadLine()) != null) if (line == "unlock") Unlock((string)seat["password"]); else Obey(line, logs); } catch (IOException) { } Environment.Exit(0); }) { IsBackground = true }.Start();
-        new Thread(() => { uint? id; while ((id = Child()) == null) Thread.Sleep(100); to.WriteLine("session " + id); }) { IsBackground = true }.Start();
-        LinkRun(); to.WriteLine("lost");
+        new Thread(() => { uint? id; while ((id = Child()) == null) Thread.Sleep(100); Ask("session " + id); }) { IsBackground = true }.Start();
+        LinkRun(); Ask("lost");
     }
 
     static bool Pause(int ms) { Thread.Sleep(ms); return true; }
@@ -55,7 +57,7 @@ static class SeatLink
     static void Obey(string line, string logs)
     {
         var word = line.Split(' ');
-        if (word[0] == "devices") { Locks.Start(); foreach (var id in word.Skip(1)) new SeatInput(id, Path.Combine(logs, "input-" + Regex.Replace(id, "[^0-9A-Za-z]+", "-") + ".log")); }
+        if (word[0] == "parts") { Locks.Start(); foreach (var part in word.Skip(1)) new SeatInput(part, Path.Combine(logs, "input-" + Regex.Replace(part, "[^0-9A-Za-z]+", "-") + ".log")); }
         else if (word[0] == "see") LinkSee(Path.Combine(logs, "see.bmp"));
         else if (word[0] == "stir") new Thread(() => Rehearsal.Stir(int.Parse(word[1]))) { Priority = ThreadPriority.Highest }.Start();
         else if (word[0] == "rehearse") new Thread(() => Rehearsal.Play(Path.Combine(logs, "rehearsal.log"))) { Priority = ThreadPriority.Highest }.Start();

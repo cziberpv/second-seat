@@ -15,7 +15,7 @@ using Microsoft.Win32;
 
 class SeatConfig { public string user, monitor, size, sound, hold; public int scale = 100; public string tune = ""; public string[] devices, games; public bool OwnSound { get { return !Regex.IsMatch(tune ?? "", @"\bear=0\b"); } } }
 class Setting { public string path, name; public int? value; }
-class Changed { public List<string> devices = new List<string>(); public List<Setting> settings = new List<Setting>(); public bool children; public int boot; public uint session, owner; }
+class Changed { public List<string> parts = new List<string>(); public List<Setting> settings = new List<Setting>(); public bool children; public int boot; public uint session, owner; }
 
 static class Files
 {
@@ -62,12 +62,16 @@ class Link
                 string line; while ((line = from.ReadLine()) != null)
                     if (line.StartsWith("session ")) Interlocked.Exchange(ref session, long.Parse(line.Substring(8)));
                     else if (line.StartsWith("error ")) problem = line.Substring(6);
+                    else if (line.StartsWith("restart ")) Restart(line.Substring(8));
                     else if (line.StartsWith("lost")) lost = true;
             }
             catch (IOException) { } catch (ObjectDisposedException) { }
             lost = true;
         }) { IsBackground = true }.Start();
     }
+
+    // The link has no right to do it itself
+    static void Restart(string part) { try { if (Files.Changed().parts.Contains(part)) HidDevice.Restart(part); } catch (Exception e) { Files.Note(e.Message); } }
 
     public void Tell(string what) { try { to.WriteLine(what); } catch (IOException) { } }
     public bool Lost { get { return lost || !process.Alive; } }
@@ -160,7 +164,7 @@ class Seat
         foreach (var old in Directory.GetFiles(Files.Log, "*.log")) File.Delete(old);
         link = new Link(owner);
 
-        var changed = new Changed { owner = owner, children = Session.ChildrenAllowed, boot = Boot(), devices = seat.devices.ToList(), settings = Wanted.Select(s => new Setting { path = s.path, name = s.name, value = Current(s) }).ToList() };
+        var changed = new Changed { owner = owner, children = Session.ChildrenAllowed, boot = Boot(), settings = Wanted.Select(s => new Setting { path = s.path, name = s.name, value = Current(s) }).ToList() };
         Files.Remember(changed); foreach (var s in Wanted) Apply(s);
         Session.ChildrenAllowed = true;
         const int NotFound = 3; var answer = Arrange("apart", owner, seat.monitor); if (answer != 0) throw new Exception(answer == NotFound ? "Monitor " + seat.monitor + " not found. Is it on?" : "Windows did not give up monitor " + seat.monitor);
@@ -172,9 +176,14 @@ class Seat
         changed.session = inside; Files.Remember(changed);
 
         Step("Waiting for the desktop"); Until(() => Process.GetProcessesByName("explorer").Any(p => p.SessionId == inside), 120, "The desktop did not appear. If " + seat.user + " has never signed in on this PC, do it once the normal way and sign out");
-        Step("Taking the mouse and keyboard"); foreach (var d in seat.devices) UsbDevice.Take(d);
+        if (seat.devices.Any(HidDevice.Asleep))
+        {
+            Step("Wake up the second person's Bluetooth mouse and keyboard: move the mouse, press a key"); Until(() => !seat.devices.Any(HidDevice.Asleep), 60, "The Bluetooth mouse or keyboard did not wake up");
+            Thread.Sleep(1000); // its parts appear one by one
+        }
+        Step("Taking the mouse and keyboard"); changed.parts = seat.devices.SelectMany(HidDevice.Parts).Distinct().ToList(); Files.Remember(changed); foreach (var p in changed.parts) HidDevice.Take(p);
         Step("Starting input and picture");
-        link.Tell("devices " + string.Join(" ", seat.devices));
+        link.Tell("parts " + string.Join(" ", changed.parts));
         kept.Add(new Kept(inside, "seatview.exe", "send \"" + Path.Combine(Files.Log, "send.log") + "\" " + Forever));
         kept.Add(new Kept(owner, "seatview.exe", "show \"" + Path.Combine(Files.Log, "show.log") + "\" " + Forever + " \"" + seat.monitor + "\""));
         if (seat.OwnSound)
@@ -221,7 +230,7 @@ class Seat
             catch (Exception e) { Files.Note("no way back yet: " + e.Message); if (DateTime.UtcNow > end) throw; Thread.Sleep(1000); }
         }
         if (link.Inside != inside) throw new Exception("The old session did not come back");
-        link.Tell("devices " + string.Join(" ", seat.devices)); returned = DateTime.UtcNow; knocks = 0; Files.Note("back in session " + inside); board.Show(Phase.Open, "again since " + DateTime.Now.ToString("HH:mm"));
+        link.Tell("parts " + string.Join(" ", Files.Changed().parts)); returned = DateTime.UtcNow; knocks = 0; Files.Note("back in session " + inside); board.Show(Phase.Open, "again since " + DateTime.Now.ToString("HH:mm"));
     }
 
     void Close(string why)
@@ -258,11 +267,11 @@ class Seat
             Session.LogOff(was.session); for (int i = 0; i < 200 && Session.User(was.session) != null; i++) Thread.Sleep(100);
         }
         if (was.owner != 0 && was.boot == Boot() && Session.User(was.owner) != null) Arrange("back", was.owner, "");
-        was.session = was.owner = 0; var stuck = new List<string>();
-        foreach (var d in was.devices) try { UsbDevice.Give(d); if (UsbDevice.Count(d) == 0) Files.Note(d + " is unplugged, Windows forgot that it was taken"); } catch (Exception e) { Files.Note(d + " did not return: " + e.Message); stuck.Add(d); }
+        was.session = was.owner = 0; Exception stuck = null;
+        try { foreach (var p in HidDevice.Give(was.parts)) Files.Note(p + " is unplugged, Windows forgot that it was taken"); } catch (Exception e) { Files.Note("did not return: " + e.Message); stuck = e; }
         foreach (var s in was.settings) Apply(s);
         if (!was.children) Session.ChildrenAllowed = false;
-        if (stuck.Count > 0) { was.devices = stuck; Files.Remember(was); throw new Exception("Windows did not take back: " + string.Join(", ", stuck) + ". Check the cable, choose Exit and start Second seat again"); }
+        if (stuck != null) { Files.Remember(was); throw new Exception("Windows did not take back: " + stuck.Message + ". Check the cable, quit the program and start Second seat again"); }
         Files.Forget(); Files.Note("restored: " + string.Join(", ", was.settings.Select(s => s.name + "=" + Current(s))));
     }
 

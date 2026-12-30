@@ -80,11 +80,6 @@ static class Hardware
 
     public static string InputPath(IntPtr device) { var size = 512; var name = new StringBuilder(size); GetRawInputDeviceInfoW(device, 0x20000007, name, ref size); return name.ToString(); }
 
-    // null: not a USB device
-    public static string UsbId(string path) { var m = Regex.Match(path, "VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", RegexOptions.IgnoreCase); return m.Success ? (m.Groups[1].Value + ":" + m.Groups[2].Value).ToUpperInvariant() : null; }
-
-    public static string DeviceId(string path) { var usb = UsbId(path); return usb == null ? null : UsbDevice.Count(usb) > 1 ? UsbDevice.Exact(usb, path) : usb; }
-
     public static string ProductName(string path)
     {
         using (var device = CreateFileW(path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) { var name = new StringBuilder(128); return !device.IsInvalid && HidD_GetProductString(device, name, 254) ? name.ToString().Trim() : ""; }
@@ -392,11 +387,10 @@ class SetupForm : Form
 
     void Found(IntPtr device)
     {
-        var what = wanted; wanted = null; var path = Hardware.InputPath(device); var id = Hardware.DeviceId(path); var name = Hardware.ProductName(path); var count = id == null ? 0 : UsbDevice.Count(id); what.Text = Lang.Of("press Find");
-        if (id == null) Say((name == "" ? "This device" : name) + " is not connected through USB. Bluetooth does not work, a cable or a USB receiver does.", true);
-        else if (count != 1) Say("Windows sees " + count + " devices of this model (" + id + ") and cannot tell them apart. The second seat needs a different model.", true);
-        else if (id == Hardware.DeviceId(Hardware.InputPath(clicked))) Say("This device shares a USB receiver with your own mouse, and the second seat takes the whole receiver.", true);
-        else { what.Text = (name == "" ? "" : name + " ") + "(" + id + ")"; Say("", false); if (what == mouse) mouseId = id; else keyboardId = id; }
+        var what = wanted; wanted = null; var path = Hardware.InputPath(device); var id = HidDevice.NameOf(path); var name = Hardware.ProductName(path); what.Text = Lang.Of("press Find");
+        if (id == null) Say((name == "" ? "This device" : name) + " is not connected through USB or Bluetooth.", true);
+        else if (id == HidDevice.NameOf(Hardware.InputPath(clicked))) Say("This device shares a USB receiver with your own mouse, and the second seat takes the whole receiver.", true);
+        else { var air = id.StartsWith("bluetooth:"); if (air && name == "") name = HidDevice.Title(id); what.Text = (name + " (" + (air ? "Bluetooth" : id) + ")").Trim(); Say("", false); if (what == mouse) mouseId = id; else keyboardId = id; }
     }
 
     string Missing(Choice screen, Choice ear)

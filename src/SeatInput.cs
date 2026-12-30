@@ -4,117 +4,77 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
-class Field { public int Id, Bit, Size, Count, Min; public uint Page; public bool Array; public List<uint> Usages = new List<uint>(); public uint First, Last;
-    public uint Usage(int i) { return Usages.Count > 0 ? Usages[Math.Min(i, Usages.Count - 1)] : First + (uint)i; } }
-
-class Layout
+// What a report means, asked from Windows.
+class Meaning
 {
-    public readonly List<Field> Fields = new List<Field>(); public bool HasIds;
+    [StructLayout(LayoutKind.Explicit, Size = 64)] struct Sizes { [FieldOffset(0)] public ushort Usage; [FieldOffset(2)] public ushort Page; [FieldOffset(4)] public ushort Input; [FieldOffset(6)] public ushort Output; [FieldOffset(8)] public ushort Feature; }
+    [StructLayout(LayoutKind.Explicit, Size = 72)] struct Value { [FieldOffset(2)] public byte Report; [FieldOffset(6)] public ushort Link; [FieldOffset(18)] public ushort Bits; [FieldOffset(40)] public int Min; }
 
-    struct UsageRange { public uint First, Last; }
+    [DllImport("hid", SetLastError = true)] static extern bool HidD_GetPreparsedData(SafeFileHandle file, out IntPtr about);
+    [DllImport("hid", SetLastError = true)] static extern bool HidD_FreePreparsedData(IntPtr about);
+    [DllImport("hid", SetLastError = true)] static extern bool HidD_SetNumInputBuffers(SafeFileHandle file, int count);
+    [DllImport("hid", SetLastError = true)] static extern bool HidD_GetFeature(SafeFileHandle file, byte[] report, int size);
+    [DllImport("hid", SetLastError = true)] static extern bool HidD_SetOutputReport(SafeFileHandle file, byte[] report, int size);
+    [DllImport("hid")] static extern int HidP_GetCaps(IntPtr about, out Sizes sizes);
+    [DllImport("hid")] static extern int HidP_GetSpecificValueCaps(int type, ushort page, ushort link, ushort usage, [Out] Value[] values, ref ushort count, IntPtr about);
+    [DllImport("hid")] static extern int HidP_GetUsagesEx(int type, ushort link, [Out] uint[] usages, ref int count, IntPtr about, byte[] report, int size);
+    [DllImport("hid")] static extern int HidP_GetUsageValue(int type, ushort page, ushort link, ushort usage, out uint value, IntPtr about, byte[] report, int size);
+    [DllImport("hid")] static extern int HidP_GetScaledUsageValue(int type, ushort page, ushort link, ushort usage, out int value, IntPtr about, byte[] report, int size);
+    [DllImport("hid")] static extern int HidP_SetUsages(int type, ushort page, ushort link, ushort[] usages, ref int count, IntPtr about, byte[] report, int size);
+    [DllImport("hid")] static extern int HidP_UnsetUsages(int type, ushort page, ushort link, ushort[] usages, ref int count, IntPtr about, byte[] report, int size);
 
-    // A single variable Input can combine ranges, e.g. E0..E7 then 00..67 on the Alloy FPS.
-    // Expand only the controls consumed by this Input, after its Report Count is known.
-    static void AddVariableUsages(Field field, List<UsageRange> ranges)
+    const int Input = 0, Output = 1, Feature = 2, Ok = 0x110000; const ushort Lamps = 8;
+    readonly SafeFileHandle file; readonly IntPtr about; readonly Sizes sizes;
+    public int Size { get { return sizes.Input; } }
+    public string Kind { get { return sizes.Page.ToString("x") + ":" + sizes.Usage.ToString("x"); } }
+
+    public Meaning(SafeFileHandle file) { this.file = file; HidDevice.Check(HidD_GetPreparsedData(file, out about), "HidD_GetPreparsedData"); HidP_GetCaps(about, out sizes); HidD_SetNumInputBuffers(file, 512); }
+    public void Forget() { HidD_FreePreparsedData(about); }
+
+    // null: this kind of report has no buttons, whatever is pressed stays pressed
+    public HashSet<uint> Pressed(byte[] report)
     {
-        foreach (var range in ranges)
-        {
-            if (range.First > range.Last || (range.First >> 16) != (range.Last >> 16)) continue;
-            for (uint offset = 0; offset <= range.Last - range.First; offset++)
-            {
-                if (field.Usages.Count >= field.Count) return;
-                field.Usages.Add(range.First + offset);
-            }
-        }
-        // Some mice declare buttons 1..3 but send five. Windows counts on past the end of the range.
-        if (field.Usages.Count > 0 && field.Usages.Last() == field.Last) while (field.Usages.Count < field.Count) field.Usages.Add(field.Usages.Last() + 1);
+        var usages = new uint[256]; var count = usages.Length; return HidP_GetUsagesEx(Input, 0, usages, ref count, about, report, report.Length) == Ok ? new HashSet<uint>(usages.Take(count)) : null;
     }
 
-    public Layout(byte[] d)
+    Value? Find(int type, uint usage) { var one = new Value[1]; ushort count = 1; HidP_GetSpecificValueCaps(type, (ushort)(usage >> 16), 0, (ushort)usage, one, ref count, about); return count == 0 || one[0].Bits == 0 ? null : (Value?)one[0]; }
+
+    public Func<byte[], int> Axis(uint usage)
     {
-        uint page = 0, first = 0, last = 0; int size = 0, count = 0, id = 0, min = 0; var ranges = new List<UsageRange>(); var bits = new Dictionary<int, int>(); var saved = new Stack<int[]>();
-        for (int i = 0; i < d.Length;)
-        {
-            int head = d[i], n = head & 3; if (n == 3) n = 4; if (head == 0xfe) { i += 3 + d[i + 1]; continue; }
-            uint v = 0; for (int k = 0; k < n && i + 1 + k < d.Length; k++) v |= (uint)d[i + 1 + k] << 8 * k;
-            int signed = n == 1 ? (sbyte)v : n == 2 ? (short)v : (int)v; i += 1 + n;
-            switch (head & 0xfc)
-            {
-                case 0x04: page = v; break;
-                case 0x14: min = signed; break;
-                case 0x74: size = (int)v; break;
-                case 0x84: id = (int)v; HasIds = true; break;
-                case 0x94: count = (int)v; break;
-                case 0xa4: saved.Push(new[] { (int)page, min, size, id, count }); break;
-                case 0xb4: { var s = saved.Pop(); page = (uint)s[0]; min = s[1]; size = s[2]; id = s[3]; count = s[4]; break; }
-                case 0x08:
-                    uint usage = n == 4 ? v : page << 16 | v;
-                    ranges.Add(new UsageRange { First = usage, Last = usage }); break;
-                case 0x18: first = n == 4 ? v : page << 16 | v; break;
-                case 0x28:
-                    last = n == 4 ? v : page << 16 | v;
-                    ranges.Add(new UsageRange { First = first, Last = last }); break;
-                case 0x80:
-                    int at; bits.TryGetValue(id, out at);
-                    if ((v & 1) == 0)
-                    {
-                        var field = new Field { Id = id, Bit = at, Size = size, Count = count, Min = min, Page = page, Array = (v & 2) == 0, First = first, Last = last };
-                        if (!field.Array) AddVariableUsages(field, ranges);
-                        Fields.Add(field);
-                    }
-                    bits[id] = at + size * count; ranges.Clear(); first = last = 0; break;
-                case 0x90: case 0xb0: case 0xa0: case 0xc0: ranges.Clear(); first = last = 0; break;
-            }
-        }
+        var axis = Find(Input, usage); if (axis == null) return report => 0; var empty = axis.Value.Min < 0 ? 32 - axis.Value.Bits : 0;
+        return report => { uint v; return HidP_GetUsageValue(Input, (ushort)(usage >> 16), 0, (ushort)usage, out v, about, report, report.Length) == Ok ? (int)v << empty >> empty : 0; };
     }
 
-    static int Read(byte[] r, int bit, int size, bool signed)
+    // Windows switches a wheel to fine steps when it finds the mouse, and the mouse stays so. In how many steps is one notch now? 0: the mouse did not answer
+    public int StepsInNotch(uint wheel)
     {
-        long v = 0; for (int i = 0; i < size; i++) { int b = bit + i; if (b >> 3 < r.Length && (r[b >> 3] >> (b & 7) & 1) != 0) v |= 1L << i; }
-        if (signed && size < 32 && (v >> size - 1 & 1) != 0) v -= 1L << size;
-        return (int)v;
+        const uint Multiplier = 0x10048; int steps; var axis = Find(Input, wheel); var way = Find(Feature, Multiplier); if (way == null) return 1;
+        var report = new byte[sizes.Feature]; report[0] = way.Value.Report;
+        return HidD_GetFeature(file, report, report.Length) && HidP_GetScaledUsageValue(Feature, 1, axis.Value.Link, 0x48, out steps, about, report, report.Length) == Ok ? Math.Max(1, steps) : 0;
     }
 
-    public bool Decode(byte[] r, HashSet<uint> pressed, Dictionary<uint, int> axes)
-    {
-        if (r.Length == 0) return false;
-        int id = HasIds ? r[0] : 0, skip = HasIds ? 8 : 0; var mine = Fields.Where(f => f.Id == id).ToList(); if (mine.Count == 0) return false;
-        foreach (var f in mine) pressed.RemoveWhere(u => f.Array ? u >> 16 == f.Page : Enumerable.Range(0, f.Count).Any(i => f.Usage(i) == u));
-        foreach (var f in mine)
-        {
-            for (int i = 0; i < f.Count; i++)
-            {
-                int v = Read(r, skip + f.Bit + i * f.Size, f.Size, f.Min < 0);
-                if (f.Array) { if (v - f.Min + f.First <= f.Last && v > 0) pressed.Add(f.First + (uint)(v - f.Min)); }
-                else if (f.Size == 1) { if (v != 0) pressed.Add(f.Usage(i)); }
-                else axes[f.Usage(i)] = v;
-            }
-        }
-        return true;
-    }
-}
-
-class Lamps
-{
-    const byte Page = 0x05, Leds = 0x08, Report = 0x85, Output = 0x91;
-    readonly IntPtr face; readonly int number, report;
-    Lamps(IntPtr face, int number, int report) { this.face = face; this.number = number; this.report = report; }
-
-    public static Lamps Find(IntPtr face, int number, byte[] d)
-    {
-        int report = 0; bool leds = false;
-        for (int i = 0; i < d.Length; i += 1 + ((d[i] & 3) == 3 ? 4 : d[i] & 3))
-        {
-            if (d[i] == Report) report = d[i + 1]; else if (d[i] == Page) leds = d[i + 1] == Leds; else if (d[i] == Output && leds) return new Lamps(face, number, report);
-        }
-        return null;
-    }
+    public bool HasLamps { get { return sizes.Output > 0 && Lamp(new byte[sizes.Output], 1, true); } }
+    bool Lamp(byte[] report, ushort lamp, bool on) { var one = new[] { lamp }; int count = 1; return HidP_SetUsages(Output, Lamps, 0, one, ref count, about, report, report.Length) == Ok && (on || HidP_UnsetUsages(Output, Lamps, 0, one, ref count, about, report, report.Length) == Ok); }
 
     public bool Light(int flags)
     {
-        var hid = (byte)((flags & 2) >> 1 | (flags & 4) >> 1 | (flags & 1) << 2);
-        return UsbDevice.Tell(face, 0x21, 0x09, 0x200 | report, number, report == 0 ? new[] { hid } : new[] { (byte)report, hid });
+        const ushort Num = 1, Caps = 2, Scroll = 3; var report = new byte[sizes.Output];
+        Lamp(report, Num, (flags & 2) != 0); Lamp(report, Caps, (flags & 4) != 0); Lamp(report, Scroll, (flags & 1) != 0); return HidD_SetOutputReport(file, report, report.Length);
+    }
+}
+
+class Wheel
+{
+    const int Notch = 120; readonly Meaning meaning; readonly uint usage; readonly Func<byte[], int> axis; int steps, rest;
+    public Wheel(Meaning meaning, uint usage) { this.meaning = meaning; this.usage = usage; axis = meaning.Axis(usage); }
+
+    // Asked when the wheel turns for the first time: a Bluetooth mouse can take seconds to answer
+    public int Turned(byte[] report)
+    {
+        var way = axis(report); if (way == 0) return 0; if (steps == 0) steps = meaning.StepsInNotch(usage);
+        var inNotch = Math.Max(1, steps); rest += way * Notch; var turn = rest / inNotch; rest -= turn * inNotch; return turn;
     }
 }
 
@@ -136,8 +96,6 @@ static class Locks
     static void Show() { ThreadPool.QueueUserWorkItem(_ => { lock (boards) foreach (var b in boards) b(on); }); }
 }
 
-class Pipe { public IntPtr Face; public byte Endpoint; public int Size; public Layout Layout; public HashSet<uint> Pressed = new HashSet<uint>(); }
-
 class SeatInput
 {
     const string Letters = "\x1e\x30\x2e\x20\x12\x21\x22\x23\x17\x24\x25\x26\x32\x31\x18\x19\x10\x13\x1f\x14\x16\x2f\x11\x2d\x15\x2c";
@@ -147,22 +105,27 @@ class SeatInput
     static readonly int[] Modifiers = { 0x1d, 0x2a, 0x38, 0xe05b, 0xe01d, 0x36, 0xe038, 0xe05c };
     const int Down = 0x8000, Move = 0x0800, Vertical = 0x0200, Horizontal = 0x0400, Extended = 0x100, RepeatAfter = 500, RepeatEvery = 33;
     static readonly int[] Buttons = { 0x1000, 0x2000, 0x4000, 0x0001, 0x0002 };
-    const uint X = 0x10030, Y = 0x10031, Wheel = 0x10038, Pan = 0xc0238;
+    const uint X = 0x10030, Y = 0x10031, Up = 0x10038, Side = 0xc0238;
 
-    readonly string id, log; long sent, refused, seen; readonly object sending = new object(); readonly Timer repeat; int held; Lamps lamps;
+    // Volume, mute, tracks: the page of a remote control to the codes of a keyboard
+    static readonly Dictionary<uint, int> Media = new Dictionary<uint, int> { { 0xc00e9, 0xe030 }, { 0xc00ea, 0xe02e }, { 0xc00e2, 0xe020 }, { 0xc00cd, 0xe022 }, { 0xc00b5, 0xe019 }, { 0xc00b6, 0xe010 }, { 0xc00b7, 0xe024 } };
 
-    public SeatInput(string id, string log)
+    [DllImport("kernel32", SetLastError = true)] static extern bool ReadFile(SafeFileHandle file, IntPtr buffer, int size, IntPtr read, IntPtr overlapped);
+    [DllImport("kernel32", SetLastError = true)] static extern bool GetOverlappedResult(SafeFileHandle file, IntPtr overlapped, out int read, bool wait);
+
+    readonly string part, log; long sent, refused, seen; readonly object sending = new object(); readonly Timer repeat; int held;
+
+    public SeatInput(string part, string log)
     {
-        this.id = id; this.log = log; repeat = new Timer(_ => { lock (sending) if (held != 0) Count(SeatLink.LinkKey(held, 1, 1)); }); new Thread(Run) { IsBackground = true, Priority = ThreadPriority.Highest }.Start();
+        this.part = part; this.log = log; repeat = new Timer(_ => { lock (sending) if (held != 0) Count(SeatLink.LinkKey(held, 1, 1)); }); new Thread(Run) { IsBackground = true, Priority = ThreadPriority.Highest }.Start();
     }
 
     void Note(string s) { File.AppendAllText(log, DateTime.Now.ToString("HH:mm:ss.fff ") + s + "\r\n"); }
-    void Shine(int flags) { Note("lights " + flags + (lamps.Light(flags) ? "" : " refused " + Marshal.GetLastWin32Error())); }
     void Count(int ok) { if (ok != 0) sent++; else refused++; }
 
     static int Scan(uint usage)
     {
-        int u = (int)(usage & 0xffff); if (usage >> 16 != 7) return 0;
+        int media; if (Media.TryGetValue(usage, out media)) return media; int u = (int)(usage & 0xffff); if (usage >> 16 != 7) return 0;
         return u >= 4 && u < 30 ? Letters[u - 4] : u >= 30 && u < 0x3a ? Rest[u - 30] : u >= 0x3a && u < 0x3a + Upper.Length ? Upper[u - 0x3a] : u >= 0xe0 && u <= 0xe7 ? Modifiers[u - 0xe0] : 0;
     }
 
@@ -178,66 +141,43 @@ class SeatInput
         if (down) { held = key; repeat.Change(RepeatAfter, RepeatEvery); } else if (held == key) { held = 0; repeat.Change(-1, -1); }
     }
 
-    static int Turn(int steps) { var v = Math.Max(-255, Math.Min(255, steps * 120)); return v >= 0 ? v : Extended | v & 0xff; }
+    static int Turn(int way) { var v = Math.Max(-255, Math.Min(255, way)); return v >= 0 ? v : Extended | v & 0xff; }
 
-    static int Take(Dictionary<uint, int> axes, uint usage) { int v; axes.TryGetValue(usage, out v); return v; }
-
-    void Apply(Pipe p, byte[] report)
+    // Reads do not block other calls on the door, so lights work while we wait for a key
+    static byte[] Read(SafeFileHandle file, int size, IntPtr room, EventWaitHandle done)
     {
-        var now = new HashSet<uint>(p.Pressed); var axes = new Dictionary<uint, int>(); if (!p.Layout.Decode(report, now, axes)) return;
-        int x = Take(axes, X), y = Take(axes, Y), wheel = Take(axes, Wheel), pan = Take(axes, Pan);
-        if (x != 0 || y != 0) Count(SeatLink.LinkMouse(Move, x, y));
-        foreach (var u in p.Pressed.Except(now).ToList()) Change(u, false);
-        foreach (var u in now.Except(p.Pressed).OrderByDescending(u => (u & 0xffff) >= 0xe0)) Change(u, true);
-        if (wheel != 0) Count(SeatLink.LinkWheel(Vertical | Turn(wheel)));
-        if (pan != 0) Count(SeatLink.LinkWheel(Horizontal | Turn(pan)));
-        p.Pressed = now; Presence.Seen();
-    }
-
-    List<Pipe> Describe(IntPtr first)
-    {
-        var faces = new Dictionary<int, IntPtr>(); var face = first; UsbDevice.FaceInfo about;
-        for (byte i = 0; ; i++) { if (UsbDevice.WinUsb_QueryInterfaceSettings(face, 0, out about)) faces[about.Number] = face; if (!UsbDevice.WinUsb_GetAssociatedInterface(first, i, out face)) break; }
-        var c = new byte[4096]; int length; UsbDevice.Check(UsbDevice.WinUsb_GetDescriptor(first, 2, 0, 0, c, c.Length, out length), "configuration"); var pipes = new List<Pipe>(); int number = 0, hid = 0; bool isHid = false;
-        for (int i = 0; i + 1 < length && c[i] > 0; i += c[i])
-        {
-            if (c[i + 1] == 4) { number = c[i + 2]; isHid = c[i + 5] == 3 && faces.ContainsKey(number); hid = 0; }
-            else if (c[i + 1] == 0x21 && isHid) hid = c[i + 7] | c[i + 8] << 8;
-            else if (c[i + 1] == 5 && isHid && (c[i + 2] & 0x80) != 0 && (c[i + 3] & 3) == 3)
-            {
-                var f = faces[number]; UsbDevice.Ask(f, 0x21, 0x0a, 0, number, 0); UsbDevice.Ask(f, 0x21, 0x0b, 1, number, 0);
-                var d = UsbDevice.Ask(f, 0x81, 6, 0x2200, number, hid); if (d == null) { Note("interface " + number + " gave no report descriptor"); continue; }
-                lamps = lamps ?? Lamps.Find(f, number, d); Note("interface " + number + " endpoint " + (c[i + 2] & 15) + " report " + BitConverter.ToString(d).Replace("-", ""));
-                pipes.Add(new Pipe { Face = f, Endpoint = c[i + 2], Size = (c[i + 4] | c[i + 5] << 8) & 0x7ff, Layout = new Layout(d) });
-            }
-        }
-        return pipes;
-    }
-
-    string Read(Pipe p)
-    {
-        var b = new byte[p.Size]; int n;
-        while (UsbDevice.WinUsb_ReadPipe(p.Face, p.Endpoint, b, b.Length, out n, IntPtr.Zero))
-        {
-            var report = new byte[n]; Array.Copy(b, report, n);
-            lock (sending) { Apply(p, report); if (++seen % 500 == 1) Note("reports " + seen + " sent " + sent + " refused " + refused); }
-        }
-        return "endpoint " + (p.Endpoint & 15) + " error " + Marshal.GetLastWin32Error();
+        const int Pending = 997, Header = 32; for (int i = 0; i < Header + size; i++) Marshal.WriteByte(room, i, 0); Marshal.WriteIntPtr(room, 24, done.SafeWaitHandle.DangerousGetHandle());
+        int n; if (!ReadFile(file, room + Header, size, IntPtr.Zero, room) && Marshal.GetLastWin32Error() != Pending || !GetOverlappedResult(file, room, out n, true)) return null;
+        var report = new byte[size]; Marshal.Copy(room + Header, report, 0, size); return report;
     }
 
     void Hold()
     {
-        using (var file = UsbDevice.Open(id))
+        using (var file = HidDevice.Open(part, p => SeatLink.Ask("restart " + p), Note)) using (var done = new ManualResetEvent(false))
         {
-            IntPtr first; UsbDevice.Check(UsbDevice.WinUsb_Initialize(file, out first), "WinUsb_Initialize"); lamps = null; var pipes = Describe(first);
-            Note("holding " + id + ", " + pipes.Count + " interfaces");
-            string why = null; var over = new ManualResetEvent(pipes.Count == 0);
-            var readers = pipes.Select(p => new Thread(() => { var e = Read(p); Interlocked.CompareExchange(ref why, e, null); over.Set(); }) { IsBackground = true, Priority = ThreadPriority.Highest }).ToList();
-            readers.ForEach(t => t.Start()); if (lamps != null) Locks.Join(Shine); over.WaitOne(); Locks.Leave(Shine);
-            foreach (var p in pipes) UsbDevice.WinUsb_AbortPipe(p.Face, p.Endpoint);
-            readers.ForEach(t => t.Join(1000)); lock (sending) foreach (var p in pipes) foreach (var u in p.Pressed) Change(u, false);
-            UsbDevice.WinUsb_Free(first); throw new IOException(why ?? "no keyboard or mouse inside");
+            var meaning = new Meaning(file); var room = Marshal.AllocHGlobal(32 + meaning.Size); Action<int> shine = flags => Note("lights " + flags + (meaning.Light(flags) ? "" : " refused " + Marshal.GetLastWin32Error()));
+            Func<byte[], int> x = meaning.Axis(X), y = meaning.Axis(Y); Wheel wheel = new Wheel(meaning, Up), pan = new Wheel(meaning, Side); var lamps = meaning.HasLamps;
+            const uint TooManyKeys = 0x70001; var pressed = new Dictionary<byte, HashSet<uint>>(); Note("holding " + part + ", " + meaning.Kind + ", report " + meaning.Size + " bytes" + (lamps ? ", lights" : "")); if (lamps) Locks.Join(shine);
+            try
+            {
+                byte[] report;
+                while ((report = Read(file, meaning.Size, room, done)) != null)
+                    lock (sending)
+                    {
+                        int dx = x(report), dy = y(report); if (dx != 0 || dy != 0) Count(SeatLink.LinkMouse(Move, dx, dy));
+                        var now = meaning.Pressed(report); if (now != null && !now.Contains(TooManyKeys)) { HashSet<uint> was; Press(pressed.TryGetValue(report[0], out was) ? was : new HashSet<uint>(), now); pressed[report[0]] = now; }
+                        int turned = wheel.Turned(report), aside = pan.Turned(report); if (turned != 0) Count(SeatLink.LinkWheel(Vertical | Turn(turned))); if (aside != 0) Count(SeatLink.LinkWheel(Horizontal | Turn(aside))); Presence.Seen(); if (++seen % 500 == 1) Note("reports " + seen + " sent " + sent + " refused " + refused);
+                    }
+                throw new IOException("error " + Marshal.GetLastWin32Error());
+            }
+            finally { Locks.Leave(shine); lock (sending) foreach (var p in pressed.Values) Press(p, new HashSet<uint>()); meaning.Forget(); Marshal.FreeHGlobal(room); }
         }
+    }
+
+    void Press(HashSet<uint> was, HashSet<uint> now)
+    {
+        foreach (var u in was.Except(now)) Change(u, false);
+        foreach (var u in now.Except(was).OrderByDescending(u => (u & 0xffff) >= 0xe0)) Change(u, true);
     }
 
     void Run()

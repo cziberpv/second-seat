@@ -40,13 +40,22 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
 
 - Relative mouse over RDP (`HasRelativeMouseEvent`) works in a child session. With ordinary RDP mouse events, which are
   absolute, the camera in games spins.
-- To take a mouse away from the first session without a driver of your own, install Microsoft's inbox `winusb.inf` on that one
-  device and read its HID reports yourself. To give it back, remove the device and rescan.
+- To take a mouse or keyboard away from the first session without a driver of your own, install the inbox `umpass.inf` on its `HID\...` node. That driver does nothing:
+  the first session loses the device, the HID interface stays, and `ReadFile` returns the reports. To give it back, remove the node and rescan. `HidP_*` tells what a
+  report means, so you need no parser, and USB and Bluetooth look the same. Until 0.1.2 we used `winusb.inf` one floor lower: that is USB only, and you parse everything.
+- `HID_Raw_Inst` in `input.inf` looks like the right driver for this, but with it the HID interface of a mouse is gone.
+- Open the taken device without sharing, or any program can read the keys.
+- The volume keys and the sleep key of a keyboard are separate HID nodes without a driver, and Windows itself keeps them open. Restart the node and try to open it
+  first. We win about every second time, and then Windows does not get in.
+- Windows switches a wheel that can do it to fine steps and leaves it so. Read the `Resolution Multiplier` feature, or one notch scrolls eight.
+- A Bluetooth mouse that falls asleep disappears from Windows and comes back with the same driver, but the old handle is dead: open it again.
+- You can test Bluetooth without any Bluetooth hardware: [Bumble](https://github.com/google/bumble) plays the radio, the mouse and the keyboard, usbip plugs it into a VM as
+  a USB adapter. Windows wants every LE state supported, and pairs a keyboard only if it can type a code.
 - Then key repeat is your job as well: the keyboard does not do it, the Windows driver you have just bypassed did.
 - The same goes for the Num Lock and Caps Lock lights. Windows never tells the client what the client's own key press has switched, so set the state once with a
   synchronize event, count the presses and write the lights to the keyboard yourself.
 - We tried `usbipd-win` first. After about an hour the PC stopped with `0xD1` in `NETIO.SYS`, inside the filtering of its
-  loopback TCP stream. One crash, cause not established. WinUSB has no network in the path.
+  loopback TCP stream. One crash, cause not established. The way above has no network in the path.
 - `DEVPKEY_Device_SessionId` assigns an input device to a session without any driver, which is lovely for ordinary sessions.
   With a child session it works halfway: the first session lets go of the device, the child does not pick it up.
 

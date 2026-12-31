@@ -77,7 +77,7 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 
 - **Two seats, not more.** Windows allows one active child session.
 - The seat lives inside your session: sign out and it closes.
-- **Windows build matters.** Signing in a *different* user was refused on 26300.9457 and works on 26300.9974. We tested only Windows 11 Pro. On Windows 11 Home there is one report that the seat opens; we have not tried it ourselves yet.
+- **Windows build matters.** Signing in a *different* user was refused on 26300.9457 and works on 26300.9974. We tested Windows 11 Pro and Home (26300.10251).
 - The second account needs a password.
 - Games can tell that they run in a remote session (`SM_REMOTESESSION`). WoW and Factorio do not mind. Kernel anti-cheats: not tested.
 - Bluetooth is experimental: it works with a virtual Bluetooth mouse and keyboard in a test machine, we have not tried real ones. A cable or their own USB receiver is the safe choice.

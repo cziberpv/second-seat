@@ -11,6 +11,7 @@
 static FILE* out;
 static std::map<std::string, int> tally;
 static long relX, relY;
+static int sdl; // SDL asks Windows about Num Lock when its window gets the focus, then counts the presses itself, but only those with the extended flag: without it scan 45 is Pause
 struct Seen { long long at; long x; bool absolute, device; }; static std::vector<Seen> seen; static std::string typed; static long wheel;
 static long long now() { LARGE_INTEGER c; QueryPerformanceCounter(&c); return c.QuadPart; }
 
@@ -40,6 +41,8 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         } else if (r.header.dwType == RIM_TYPEKEYBOARD) count("raw key " + from);
     }
     if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && w != VK_SHIFT && w != VK_CONTROL) { if (GetKeyState(VK_CONTROL) < 0) typed += '^'; if (GetKeyState(VK_SHIFT) < 0) typed += '+'; if (w >= 'A' && w <= 'Z') typed += (char)w; else { char t[16]; sprintf(t, "<%02x>", (int)w); typed += t; } }
+    if (msg == WM_SETFOCUS) { sdl = GetKeyState(VK_NUMLOCK) & 1; fprintf(out, "num: focus, Windows %d\n", sdl); fflush(out); }
+    if ((msg == WM_KEYDOWN || msg == WM_KEYUP) && (w == VK_NUMLOCK || (l >> 16 & 0xff) == 0x4f)) { if (msg == WM_KEYDOWN && w == VK_NUMLOCK && l >> 24 & 1) sdl ^= 1; SYSTEMTIME t; GetLocalTime(&t); fprintf(out, "%02u:%02u.%03u num: %s %s scan %s%02x%s, Windows %d, game %d\n", t.wMinute, t.wSecond, t.wMilliseconds, w == VK_NUMLOCK ? "NumLock" : w == VK_NUMPAD1 ? "digit" : w == VK_END ? "End" : "?", msg == WM_KEYDOWN ? "down" : "up", l >> 24 & 1 ? "e0" : "", (int)(l >> 16 & 0xff), l >> 30 & 1 && msg == WM_KEYDOWN ? " again" : "", GetKeyState(VK_NUMLOCK) & 1, sdl); fflush(out); }
     if (msg == WM_MOUSEWHEEL) typed += (short)HIWORD(w) > 0 ? "<wheel up>" : "<wheel down>";
     if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN || msg == WM_XBUTTONDOWN) { char t[20]; sprintf(t, "<button %d>", msg == WM_LBUTTONDOWN ? 1 : msg == WM_RBUTTONDOWN ? 2 : msg == WM_MBUTTONDOWN ? 3 : 3 + GET_XBUTTON_WPARAM(w)); typed += t; }
     return DefWindowProcA(h, msg, w, l);

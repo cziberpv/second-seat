@@ -5,11 +5,6 @@ No custom drivers, no patched system files, one graphics card for both.**
 
 **[Download the installer](https://github.com/cziberpv/second-seat/releases/latest/download/SecondSeatSetup.exe)** · [How to use it](#trying-it) · [What it cannot do](#limits)
 
-> [!NOTE]
-> **Defender may remove the 0.1.3 setup as `Trojan:Win32/Wacatac.B!ml`. We know, and we are working on it.** It is a false positive of its machine learning;
-> we reported it to Microsoft on 31 December and are waiting for the answer. SignPath Foundation has accepted the project for free code signing,
-> so releases will be signed as soon as the certificate arrives. Until then you can [build it yourself](AGENTS.md).
-
 [![Two people at one PC: one takes a screenshot, the other keeps playing](media/second-seat.gif)](media/second-seat.mp4)
 
 We wanted to play WoW together at home on one PC. ASTER, the commercial multiseat tool we tried, did work, but it broke the
@@ -91,8 +86,9 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 - Only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
 - Not tested: Win+L, sleep. Other people's hardware: one report so far, [everything works](https://github.com/cziberpv/second-seat/pull/1).
 - The binaries are not signed, so Windows warns about an unknown publisher. Defender's machine learning sometimes takes them for a trojan: a small unsigned
-  program that runs as SYSTEM and moves keyboards between drivers does look like one. In our clean test VM it quarantines the 0.1.3 setup
-  since 31 December, though the same file passed the night before; 0.1.0 went the same way.
+  program that runs as SYSTEM and moves keyboards between drivers does look like one. On 31 December it began to quarantine the 0.1.3
+  setup in our clean test VM, though the same file had passed the night before. Microsoft removed that detection the same day, but a new release can
+  run into it again.
 
 ## Trying it
 

@@ -86,9 +86,9 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 - Only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
 - Not tested: Win+L, sleep. Other people's hardware: one report so far, [everything works](https://github.com/cziberpv/second-seat/pull/1).
 - The binaries are not signed, so Windows warns about an unknown publisher. Defender's machine learning sometimes takes them for a trojan: a small unsigned
-  program that runs as SYSTEM and moves keyboards between drivers does look like one. On 29 December, two days after the release, it began to quarantine
-  the 0.1.0 setup in our test VM as `Trojan:Win32/Wacatac.B!ml`. 0.1.1 and 0.1.2 went through the same VM without a complaint, but the same can
-  happen to them. If it worries you, build it yourself.
+  program that runs as SYSTEM and moves keyboards between drivers does look like one. In our clean test VM it quarantines the 0.1.3 setup as
+  `Trojan:Win32/Wacatac.B!ml` since 31 December, though the same file passed the night before; 0.1.0 went the same way. We reported both to Microsoft
+  as false positives. If it worries you, build it yourself.
 
 ## Trying it
 
@@ -111,7 +111,7 @@ If a keyboard or mouse stays dead after a crash, choose *Quit the program* in th
 
 ## Code signing policy
 
-Releases are not signed yet; we are applying for a certificate. Once we have it: free code signing provided by [SignPath.io](https://signpath.io), certificate by
+Releases are not signed yet: SignPath Foundation has accepted the project, the certificate is on its way. Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 [SignPath Foundation](https://signpath.org).
 
 - Signed files are built from this repository [on GitHub](.github/workflows/build.yml), and every release is approved by hand.

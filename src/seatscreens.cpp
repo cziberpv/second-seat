@@ -23,14 +23,15 @@ static std::wstring driver() {
     return L"";
 }
 
-static void ask(const std::vector<Screen>& wanted) {
+static bool ask(const std::vector<Screen>& wanted) {
     std::vector<BYTE> body(sizeof(Order) + wanted.size() * sizeof(Entry)); const UINT32 SetMonitors = 10; Order order{(UINT32)body.size(), 0, SetMonitors}; memcpy(body.data(), &order, sizeof order);
     for (size_t i = 0; i < wanted.size(); i++) {
         auto& s = wanted[i]; Entry e; e.index = (UINT32)i; e.left = s.x; e.top = s.y; e.width = s.width; e.height = s.height; e.desktop = s.scale; memcpy(body.data() + sizeof order + i * sizeof e, &e, sizeof e);
     }
     winrt::file_handle door{CreateFileW(driver().c_str(), GENERIC_ALL, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0x800080, nullptr)}; DWORD done = 0, why = door ? 0 : GetLastError();
     if (door && !DeviceIoControl(door.get(), 0x80000044, body.data(), (DWORD)body.size(), nullptr, 0, &done, nullptr)) why = GetLastError();
-    note("asked for %zu monitors: %lu", wanted.size(), why);
+    static DWORD last = 0; if (!why || why != last) note("asked for %zu monitors: %lu", wanted.size(), why);
+    last = why; return !why;
 }
 
 // Windows moves monitors that do not touch, and then it is not known which is which. Each one goes to the free edge nearest to its wanted place.
@@ -55,7 +56,7 @@ static bool arranged(const std::vector<Screen>& wanted, const std::vector<RECT>&
     return now.size() == wanted.size() && std::all_of(wanted.begin(), wanted.end(), [&](auto& s) { RECT r{s.x, s.y, s.x + s.width, s.y + s.height}; return std::any_of(now.begin(), now.end(), [&](auto& n) { return EqualRect(&n, &r); }); });
 }
 
-// After a lost connection the driver starts with one monitor again. Every order makes the monitors blink, so a layout that Windows changes to its own taste is left alone.
+// After a lost connection the driver comes back a few seconds later, with one monitor again. Every order makes the monitors blink, so a layout that Windows changes to its own taste is left alone.
 void keepScreens(const std::vector<Screen>& wanted, ULONGLONG end) {
     std::thread([=] {
         int tries = 0; size_t count = 0;
@@ -63,7 +64,7 @@ void keepScreens(const std::vector<Screen>& wanted, ULONGLONG end) {
             auto now = present(); if (arranged(wanted, now)) { if (tries || !count) note("%zu monitors", now.size()); tries = 0; count = now.size(); continue; }
             if (now.size() != count) tries = 0;
             count = now.size(); if (tries == 3) { note("Windows keeps %zu monitors", count); for (auto& r : now) note("  %ld,%ld %ldx%ld", r.left, r.top, r.right - r.left, r.bottom - r.top); }
-            if (tries++ < 3) { ask(wanted); Sleep(2000); count = present().size(); }
+            if (tries >= 3) tries = 4; else if (ask(wanted)) { tries++; Sleep(2000); count = present().size(); }
         }
     }).detach();
 }

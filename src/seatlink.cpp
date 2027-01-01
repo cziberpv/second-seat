@@ -9,6 +9,7 @@
 #include <freerdp/input.h>
 #include <share.h>
 #include <mmsystem.h>
+#include <deque>
 #include <mutex>
 #include <string>
 #include "seatmic.h"
@@ -23,16 +24,30 @@ static int knob(const char* name, int otherwise) { auto at = tune.find(std::stri
 
 static std::string utf8(const wchar_t* w) { int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr); std::string s(n, 0); WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr); s.resize(n - 1); return s; }
 
-static UINT mute(RdpgfxClientContext*, BOOL*, BOOL* acknowledge) { *acknowledge = knob("ack", 1); return CHANNEL_RC_OK; }
+static std::mutex asking; static RdpgfxClientContext* asker; static std::deque<UINT32> unanswered; static UINT32 answers;
+
+static void listen(RdpgfxClientContext* pictures) {
+    pictures->OnOpen = [](RdpgfxClientContext* c, BOOL*, BOOL* at_once) -> UINT { std::lock_guard<std::mutex> one(asking); *at_once = FALSE; asker = c; unanswered.clear(); answers = 0; return CHANNEL_RC_OK; };
+    pictures->EndFrame = [](RdpgfxClientContext*, const RDPGFX_END_FRAME_PDU* frame) -> UINT { std::lock_guard<std::mutex> one(asking); unanswered.push_back(frame->frameId); return CHANNEL_RC_OK; };
+    pictures->OnClose = [](RdpgfxClientContext*) -> UINT { std::lock_guard<std::mutex> one(asking); asker = nullptr; return CHANNEL_RC_OK; };
+}
+
+// Nobody looks at this copy of the picture, and Windows encodes the next frame only after an answer. With no answers at all WoW hung the graphics card
+static DWORD answer() {
+    static ULONGLONG last; const ULONGLONG rest = 1000; std::lock_guard<std::mutex> one(asking); if (!asker || unanswered.empty()) return rest;
+    auto passed = GetTickCount64() - last; if (passed < rest) return (DWORD)(rest - passed);
+    RDPGFX_FRAME_ACKNOWLEDGE_PDU reply{QUEUE_DEPTH_UNAVAILABLE, unanswered.front(), ++answers}; unanswered.pop_front(); last = GetTickCount64();
+    if (asker->FrameAcknowledge(asker, &reply)) note("no answer for frame %u", reply.frameId); return rest;
+}
 
 static void opened(void*, const ChannelConnectedEventArgs* e) {
     note("channel %s", e->name); if (strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME)) return;
-    auto pictures = (RdpgfxClientContext*)e->pInterface; if (knob("see", 0)) gdi_graphics_pipeline_init(link->gdi, pictures); else pictures->OnOpen = mute;
+    auto pictures = (RdpgfxClientContext*)e->pInterface; if (knob("see", 0)) gdi_graphics_pipeline_init(link->gdi, pictures); else listen(pictures);
 }
 
 static DWORD WINAPI ledger(void*) {
     UINT64 in = 0, out = 0;
-    while (WaitForSingleObject(over, 1000) == WAIT_TIMEOUT) { UINT64 i, o; freerdp_get_stats(link->rdp, &i, &o, nullptr, nullptr); auto worst = InterlockedExchange64(&slowest, 0); note("in %llu KB out %llu KB, slowest send %lld us", (i - in) / 1024, (o - out) / 1024, worst); in = i; out = o; }
+    while (WaitForSingleObject(over, 1000) == WAIT_TIMEOUT) { UINT64 i, o; freerdp_get_stats(link->rdp, &i, &o, nullptr, nullptr); auto worst = InterlockedExchange64(&slowest, 0); size_t waiting; { std::lock_guard<std::mutex> one(asking); waiting = unanswered.size(); } note("in %llu KB out %llu KB, slowest send %lld us, pictures answered %u waiting %zu", (i - in) / 1024, (o - out) / 1024, worst, answers, waiting); in = i; out = o; }
     return 0;
 }
 
@@ -86,8 +101,8 @@ API int LinkSee(const wchar_t* path) {
 }
 
 API void LinkRun() {
-    HANDLE h[64];
-    while (!freerdp_shall_disconnect_context(link)) { DWORD n = freerdp_get_event_handles(link, h, 64); if (!n || WaitForMultipleObjects(n, h, FALSE, 1000) == WAIT_FAILED || !freerdp_check_event_handles(link)) break; }
+    HANDLE h[64]; DWORD pause = 1000;
+    while (!freerdp_shall_disconnect_context(link)) { DWORD n = freerdp_get_event_handles(link, h, 64); if (!n || WaitForMultipleObjects(n, h, FALSE, pause) == WAIT_FAILED || !freerdp_check_event_handles(link)) break; pause = answer(); }
     InterlockedExchange(&live, 0); SetEvent(over); note("over %08x %s", freerdp_get_last_error(link), freerdp_get_last_error_string(freerdp_get_last_error(link)));
 }
 

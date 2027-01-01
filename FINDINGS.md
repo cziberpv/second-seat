@@ -31,6 +31,10 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
 - After a reboot TermService is "running" a few seconds before it listens. Retry on `0x0002000c`.
 - `childsession.c` writes to an overlapped pipe without `OVERLAPPED` while a read is always pending on the same handle, so a
   write can take the completion of that read for its own. Fixed in [`freerdp.patch`](freerdp.patch).
+- The link kept growing while a game ran, to 1.1 GB in half an hour and 3 GB in two, and gave nothing back afterwards. `drdynvc` takes
+  small packets and the buffers it puts whole frames together in from one pool, first fit, so in time every packet buffer
+  becomes as big as a frame. A pool of their own for the frames stops it. Found and fixed by
+  [minamidotoplayer](https://github.com/cziberpv/second-seat/pull/9).
 
 ## Input
 
@@ -70,8 +74,13 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
   `Windows.Graphics.Capture` refused to capture the monitor there while Explorer was not running.
 - Desktop Duplication hands over the mouse pointer separately. You have to draw it.
 - The RDP picture still flows and has to be received, even if nobody looks at it:
-  - `SuppressOutput` freezes the entire desktop, input included.
-  - Not acknowledging frames is nearly free (0.17 MB/s), but after 80 seconds WoW started to report `GPU Hung`, seven times in a row. Acknowledge them.
+  - `SuppressOutput` freezes the entire desktop, input included. Its rectangle does not help: `ShareClass::UP_ReceivedPacket` in `rdpserverbase.dll` checks
+    the length of the message and uses only the yes or no.
+  - Not acknowledging frames is nearly free (0.17 MB/s), but after 80 seconds WoW started to report `GPU Hung`, seven times in a row.
+  - Acknowledging at once keeps the encoder busy all the time: 8.4% of a Ryzen 7 3700X for RDP and the link together, at 2560×1440.
+  - Acknowledging one frame a second is what works. To Windows it is a slow client, so it encodes one frame a second, and the desktop and Desktop Duplication
+    keep their full rate: 0.8%, ten minutes of WoW, no hangs.
+  - `DisplayRefreshRate` next to `DWMFRAMEINTERVAL` slows the whole desktop, not just the encoder.
   - The old bitmap path (no graphics pipeline) pushes 40 MB/s and starves the sound.
 - After 36 minutes of play TermService crashed in `RDPSERVERBASE.dll`, `CacNx::ProgressiveEntropyEncodeTile+0x13b`. Offering only
   RDPGFX versions 8/8.1 with the THINCLIENT flag makes the server use a different encoder. No crash since.
@@ -139,7 +148,7 @@ There `SeatNames` leads to the object names of that person's session, so two ord
   After that it only watches that the process with that number is alive. A client that closes stops it for both.
   So while two people are signed in we start it ourselves, with our own number in `SteamPID` for about two seconds. During those two seconds a click on a Steam shortcut can still close the client it was meant for.
 
-Tried in test machines on Windows 11 Home and Pro with two clients at the sign-in window, and on our PC with two accounts and Factorio in both seats.
+Tried in test machines on Windows 11 Home and Pro with two clients at the sign-in window, and on our PC with two accounts and Factorio in both seats, both from the one ordinary Steam folder.
 
 ## One focus for the whole PC
 

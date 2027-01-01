@@ -105,7 +105,7 @@ static class Setup
     public static bool Changing { get { return Me.Equals(Kept, StringComparison.OrdinalIgnoreCase); } }
     public static bool Installed { get { return Service() != null; } }
     public static Dictionary<string, object> Read(string path) { return json.Deserialize<Dictionary<string, object>>(File.ReadAllText(path)); }
-    public static Dictionary<string, object> Current { get { return File.Exists(Settings) ? Read(Settings) : new Dictionary<string, object> { { "tune", "gfx=1 ack=1" } }; } }
+    public static Dictionary<string, object> Current { get { return File.Exists(Settings) ? Read(Settings) : new Dictionary<string, object> { { "tune", "gfx=1" } }; } }
     public static bool KnowsPassword { get { return File.Exists(Path.Combine(Files.Data, "secret")); } }
 
     static void Run(string exe, string arguments)

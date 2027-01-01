@@ -80,7 +80,7 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
   Display Control channel. The display driver does not check it. `rdpclip` opens the interface `{1ca05181-a699-450a-9a0c-de4fbe3ddd89}` of
   `RdpIdd_IndirectDisplay&SessionId_N` and sends the layout with `DeviceIoControl` (`0x80000044`, opcode 10). A program of ours did the same as the seat's
   ordinary user and got three real displays of different sizes in a running session: the mouse crosses them, Desktop Duplication captures each. After a
-  reconnect there is one again, so ask again. Undocumented, seen in a VM only, no real graphics card yet.
+  reconnect there is one again, so ask again. Undocumented, seen in a VM and with two monitors on an RTX 3080 Ti.
   Since 0.1.4 the program does this. Two things cost us a black monitor: Windows closes a gap between monitors by moving one of them, so the layout
   you asked for is not the one you get, and each Desktop Duplication has to look for its monitor again after every change.
 

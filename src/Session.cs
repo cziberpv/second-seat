@@ -44,6 +44,9 @@ static class Session
     [DllImport("userenv")] static extern bool DestroyEnvironmentBlock(IntPtr block);
     [DllImport("advapi32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUserW(IntPtr token, string exe, StringBuilder line, IntPtr process, IntPtr thread, bool inherit, uint flags, IntPtr environment, string folder, ref Startup how, out Started started);
     [DllImport("advapi32", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int what, out IntPtr answer, int size, out int needed);
+    [StructLayout(LayoutKind.Sequential)] struct Level { public IntPtr Sid; public int Attributes; }
+    [DllImport("advapi32", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr token, int access, IntPtr attributes, int level, int kind, out IntPtr copy);
+    [DllImport("advapi32", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int what, ref Level level, int size);
     [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
 
     static void Check(bool ok, string what) { if (!ok) { var e = new Win32Exception(); throw new Exception(what + ": " + e.Message); } }
@@ -98,12 +101,21 @@ static class Session
 
     public static void LogOff(uint session) { WTSLogoffSession(IntPtr.Zero, session, false); }
 
-    public static Child Start(uint session, string exe, string arguments)
+    // Programs of one user read each other's memory. One integrity level up, they no longer can. The user's own variables stay below too: COR_PROFILER would bring a stranger's code in.
+    static IntPtr Raised(IntPtr token)
     {
-        IntPtr token, environment = IntPtr.Zero; Check(WTSQueryUserToken(session, out token), "WTSQueryUserToken " + session);
+        const int Everything = 0x2000000, Primary = 1, Integrity = 25; IntPtr copy; Check(DuplicateTokenEx(token, Everything, IntPtr.Zero, 0, Primary, out copy), "DuplicateTokenEx"); CloseHandle(token);
+        var high = new SecurityIdentifier("S-1-16-12288"); var raw = new byte[high.BinaryLength]; high.GetBinaryForm(raw, 0); var held = GCHandle.Alloc(raw, GCHandleType.Pinned);
+        try { var level = new Level { Sid = held.AddrOfPinnedObject(), Attributes = 0x20 }; Check(SetTokenInformation(copy, Integrity, ref level, Marshal.SizeOf(typeof(Level)) + raw.Length), "SetTokenInformation"); return copy; }
+        catch { CloseHandle(copy); throw; } finally { held.Free(); }
+    }
+
+    public static Child Start(uint session, string exe, string arguments, bool closed = false)
+    {
+        IntPtr token, environment = IntPtr.Zero; Check(WTSQueryUserToken(session, out token), "WTSQueryUserToken " + session); if (closed) token = Raised(token);
         try
         {
-            Check(CreateEnvironmentBlock(out environment, token, false), "CreateEnvironmentBlock");
+            Check(CreateEnvironmentBlock(out environment, closed ? IntPtr.Zero : token, false), "CreateEnvironmentBlock");
             const uint UnicodeEnvironment = 0x400; Started started; var how = new Startup { Size = Marshal.SizeOf(typeof(Startup)), Desktop = @"winsta0\default" };
             Check(CreateProcessAsUserW(token, exe, new StringBuilder("\"" + exe + "\" " + arguments), IntPtr.Zero, IntPtr.Zero, false, UnicodeEnvironment, environment, Path.GetDirectoryName(exe), ref how, out started), "CreateProcessAsUser " + exe);
             CloseHandle(started.Thread); return new Child(started.Process, started.Pid);

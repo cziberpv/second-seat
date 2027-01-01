@@ -35,6 +35,10 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
   small packets and the buffers it puts whole frames together in from one pool, first fit, so in time every packet buffer
   becomes as big as a frame. A pool of their own for the frames stops it. Found and fixed by
   [minamidotoplayer](https://github.com/cziberpv/second-seat/pull/9).
+- **The client is worth protecting from the owner's own programs.** It knows the second person's password and every key they press, and Windows lets
+  programs of one user read each other's memory: an ordinary program found the password in ours four times. The service now starts the client with the
+  same user's token raised to high integrity, and reading, writing, threads, handles and changing the permissions are all refused (error 5).
+  Give such a process the system's variables and not the user's, or `COR_PROFILER` brings a stranger's code right in.
 
 ## Input
 

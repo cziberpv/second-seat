@@ -57,7 +57,7 @@ class Link
     public Link(uint owner)
     {
         var name = "seat-link-" + Guid.NewGuid().ToString("N"); pipe = Pipes.Create(name, Session.User(owner));
-        process = Session.Start(owner, Files.Bin + "Seat.exe", "link " + name + " \"" + Files.Log + "\"");
+        process = Session.Start(owner, Files.Bin + "Seat.exe", "link " + name + " \"" + Files.Log + "\"", closed: true);
         var came = pipe.BeginWaitForConnection(null, null); if (!came.AsyncWaitHandle.WaitOne(15000)) { process.Kill(); throw new Exception("The link process did not start"); }
         pipe.EndWaitForConnection(came); if (Pipes.ProcessOf(pipe) != process.Pid) throw new Exception("Another program answered instead of the link process");
         to = Pipes.Writer(pipe); from = Pipes.Reader(pipe);

@@ -13,7 +13,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
-class SeatConfig { public string user, monitor, size, sound, hold; public int scale = 100; public string tune = ""; public string[] devices, games; public bool OwnSound { get { return !Regex.IsMatch(tune ?? "", @"\bear=0\b"); } } }
+class SeatConfig { public string user, monitor, size, sound, mic, hold; public int scale = 100; public string tune = ""; public string[] devices, games; public bool OwnSound { get { return !Regex.IsMatch(tune ?? "", @"\bear=0\b"); } } }
 class Setting { public string path, name; public int? value; }
 class Changed { public List<string> parts = new List<string>(); public List<Setting> settings = new List<Setting>(); public bool children; public int boot; public uint session, owner; }
 
@@ -54,7 +54,7 @@ class Link
 
     public void Connect(SeatConfig seat, string password)
     {
-        to.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "user", seat.user }, { "password", password }, { "size", seat.size }, { "scale", seat.scale }, { "sound", seat.sound ?? "" }, { "tune", seat.tune ?? "" } }));
+        to.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "user", seat.user }, { "password", password }, { "size", seat.size }, { "scale", seat.scale }, { "sound", seat.sound ?? "" }, { "mic", seat.mic ?? "" }, { "tune", seat.tune ?? "" } }));
         new Thread(() =>
         {
             try

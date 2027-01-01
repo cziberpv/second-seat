@@ -11,6 +11,7 @@
 #include <mmsystem.h>
 #include <mutex>
 #include <string>
+#include "seatmic.h"
 
 static FILE* journal; static rdpContext* link; static std::mutex sending; static volatile LONG live; static LONGLONG slowest; static std::string tune; static HANDLE over;
 
@@ -49,7 +50,7 @@ static BOOL ready(freerdp* i) {
 
 #define API extern "C" __declspec(dllexport)
 
-API int LinkOpen(const wchar_t* log, const wchar_t* user, const wchar_t* password, int width, int height, int scale, const wchar_t* sound, const wchar_t* tuning) {
+API int LinkOpen(const wchar_t* log, const wchar_t* user, const wchar_t* password, int width, int height, int scale, const wchar_t* sound, const wchar_t* mic, const wchar_t* tuning) {
     tune = utf8(tuning); if (knob("log", 0)) SetEnvironmentVariableW(L"WLOG_FILTER", L"com.freerdp.channels.rdpsnd.client:DEBUG");
     if (!journal) journal = _wfsopen(log, L"w", _SH_DENYWR); std::wstring folder = log; folder.resize(folder.find_last_of(L'\\'));
     SetEnvironmentVariableW(L"WLOG_APPENDER", L"FILE"); SetEnvironmentVariableW(L"WLOG_LEVEL", L"WARN"); SetEnvironmentVariableW(L"WLOG_FILEAPPENDER_OUTPUT_FILE_PATH", folder.c_str()); SetEnvironmentVariableW(L"WLOG_FILEAPPENDER_OUTPUT_FILE_NAME", L"freerdp.log");
@@ -68,6 +69,8 @@ API int LinkOpen(const wchar_t* log, const wchar_t* user, const wchar_t* passwor
     number(FreeRDP_DesktopWidth, width); number(FreeRDP_DesktopHeight, height); number(FreeRDP_DesktopScaleFactor, scale); number(FreeRDP_DeviceScaleFactor, 100);
     flag(FreeRDP_FastPathInput, true); flag(FreeRDP_HasRelativeMouseEvent, true); flag(FreeRDP_UnicodeInput, true); flag(FreeRDP_RedirectClipboard, false);
     std::string target = "dev:" + utf8(sound), delay = "latency:" + std::to_string(knob("latency", 100)); bool own = knob("ear", 1); const char* player[] = {"rdpsnd", own ? "sys:fake" : "sys:winmm", target.c_str(), delay.c_str()}; if (own || waveOutGetNumDevs()) { flag(FreeRDP_AudioPlayback, true); freerdp_client_add_static_channel(s, 4, player); freerdp_client_add_dynamic_channel(s, 4, player); }
+
+    if (*mic) { offerMicrophone(mic, [](const std::string& what) { note("%s", what.c_str()); }); const char* source[] = {"audin", "sys:seat"}; flag(FreeRDP_AudioCapture, true); freerdp_client_add_dynamic_channel(s, 2, source); }
 
     note("connecting as %s\\%s, tune: %s", pc, utf8(user).c_str(), tune.c_str()); if (!freerdp_connect(link->instance)) { note("FAILED %08x %s", freerdp_get_last_error(link), freerdp_get_last_error_string(freerdp_get_last_error(link))); return (int)freerdp_get_last_error(link); }
     InterlockedExchange(&live, 1); over = CreateEventW(nullptr, TRUE, FALSE, nullptr); if (knob("log", 0)) CreateThread(nullptr, 0, ledger, nullptr, 0, nullptr); return 0;

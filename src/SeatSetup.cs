@@ -48,7 +48,9 @@ static class Hardware
             return found.Cast<ManagementObject>().Select(d => new KeyValuePair<string, string>((string)d["DeviceID"], (string)d["Name"])).ToList();
     }
 
-    public static List<Choice> Sounds() { return Present("AudioEndpoint").Where(d => d.Key.Contains("{0.0.0.")).Select(d => new Choice { Name = d.Value, Value = d.Value }).OrderBy(c => c.Name).Concat(new[] { new Choice { Name = Lang.Of("The default output of this PC"), Value = "" } }).ToList(); }
+    public static List<Choice> Sounds() { return Endpoints("{0.0.0.", "The default output of this PC"); }
+    public static List<Choice> Microphones() { return Endpoints("{0.0.1.", "No microphone"); }
+    static List<Choice> Endpoints(string way, string otherwise) { return Present("AudioEndpoint").Where(d => d.Key.Contains(way)).Select(d => new Choice { Name = d.Value, Value = d.Value }).OrderBy(c => c.Name).Concat(new[] { new Choice { Name = Lang.Of(otherwise), Value = "" } }).ToList(); }
 
     static string PathOf(Screen screen) { var d = new Display { Size = Marshal.SizeOf(typeof(Display)) }; return EnumDisplayDevicesW(screen.DeviceName, 0, ref d, 1) ? d.Id : ""; }
 
@@ -290,7 +292,7 @@ class SetupForm : Form
     [DllImport("user32")] static extern int GetRawInputData(IntPtr input, uint what, byte[] data, ref int size, int header);
 
     readonly TableLayoutPanel table = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Padding = new Padding(18, 14, 18, 14) };
-    readonly ComboBox monitor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, sound = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, user = new ComboBox();
+    readonly ComboBox monitor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, sound = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, mic = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, user = new ComboBox();
     readonly TextBox password = new TextBox { UseSystemPasswordChar = true }; readonly Label mouse = new Label(), keyboard = new Label(), said = new Label { AutoSize = true }, about = new Label { ForeColor = SystemColors.GrayText, AutoSize = true, Margin = new Padding(3, 0, 3, 8) };
     readonly Button findMouse = new Button { Text = Lang.Of("Find") }, findKeyboard = new Button { Text = Lang.Of("Find") }, go = new Button { Text = Lang.Of(Setup.Installed ? "Update" : "Install") };
     readonly Dictionary<string, object> settings = Setup.Current; readonly SecurityIdentifier owner = Account.AtTheScreen();
@@ -304,17 +306,17 @@ class SetupForm : Form
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen; Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
 
         Wide(new Label { Text = Lang.Of("What belongs to the second person?"), Font = Big, AutoSize = true, Margin = new Padding(3, 0, 3, 10) });
-        Row("Monitor", monitor, null); Row("Sound", sound, null); Row("Mouse", mouse, findMouse); Row("Keyboard", keyboard, findKeyboard); Row("Windows account", user, null); Row("Password", password, null);
+        Row("Monitor", monitor, null); Row("Sound", sound, null); Row("Microphone", mic, null); Row("Mouse", mouse, findMouse); Row("Keyboard", keyboard, findKeyboard); Row("Windows account", user, null); Row("Password", password, null);
         Wide(about); user.TextChanged += (s, e) => Explain();
         var changes = new LinkLabel { Text = Lang.Of("What exactly changes"), AutoSize = true, Margin = new Padding(3, 0, 3, 10) }; changes.LinkClicked += (s, e) => Process.Start("explorer.exe", "https://github.com/cziberpv/second-seat#what-it-changes-in-windows");
         Wide(new Label { Text = Lang.Of("This adds a Windows service that runs as SYSTEM. While the seat is open, it also changes a few Windows settings and puts them back on closing."), AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 10, 3, 0) }); Wide(changes);
         Wide(said); go.AutoSize = true; go.Padding = new Padding(14, 3, 14, 3); go.Anchor = AnchorStyles.Right; table.Controls.Add(go); table.SetColumnSpan(go, 3); Controls.Add(table);
 
-        monitor.DropDown += (s, e) => Fill(monitor, Hardware.SpareMonitors(), null); sound.DropDown += (s, e) => Fill(sound, Hardware.Sounds(), null); monitor.SelectionChangeCommitted += (s, e) => Flash((Choice)monitor.SelectedItem);
+        monitor.DropDown += (s, e) => Fill(monitor, Hardware.SpareMonitors(), null); sound.DropDown += (s, e) => Fill(sound, Hardware.Sounds(), null); mic.DropDown += (s, e) => Fill(mic, Hardware.Microphones(), null); monitor.SelectionChangeCommitted += (s, e) => Flash((Choice)monitor.SelectedItem);
         findMouse.Click += (s, e) => { if (!(e is MouseEventArgs)) clicked = IntPtr.Zero; Find(mouse, "Now move the mouse of the second person, not the one you are holding."); }; findKeyboard.Click += (s, e) => Find(keyboard, "Now press any key on the keyboard of the second person.");
         go.Click += async (s, e) => { if (done) Close(); else await Install(); };
 
-        Fill(monitor, Hardware.SpareMonitors(), Was("monitor")); Fill(sound, Hardware.Sounds(), Was("sound")); user.Items.AddRange(Account.Others(owner)); user.Text = Was("user") ?? ""; if (user.Text == "" && user.Items.Count == 1) user.SelectedIndex = 0; Explain();
+        Fill(monitor, Hardware.SpareMonitors(), Was("monitor")); Fill(sound, Hardware.Sounds(), Was("sound")); Fill(mic, Hardware.Microphones(), Was("mic") ?? ""); user.Items.AddRange(Account.Others(owner)); user.Text = Was("user") ?? ""; if (user.Text == "" && user.Items.Count == 1) user.SelectedIndex = 0; Explain();
         var devices = settings.ContainsKey("devices") ? ((System.Collections.IEnumerable)settings["devices"]).Cast<string>().ToList() : new List<string>();
         mouse.Text = keyboard.Text = Lang.Of("press Find"); if (devices.Count > 0) { mouseId = devices[0]; keyboardId = devices[devices.Count - 1]; mouse.Text = mouseId; keyboard.Text = keyboardId; }
         if (monitor.Items.Count == 0) Say("No second monitor found. Plug it in and switch it on.", true);
@@ -393,18 +395,21 @@ class SetupForm : Form
         else { var air = id.StartsWith("bluetooth:"); if (air && name == "") name = HidDevice.Title(id); what.Text = (name + " (" + (air ? "Bluetooth" : id) + ")").Trim(); Say("", false); if (what == mouse) mouseId = id; else keyboardId = id; }
     }
 
+    static bool Twins(List<Choice> all, Choice one) { return one.Value != "" && all.Count(s => s.Name.Contains(one.Name)) > 1; }
+
     string Missing(Choice screen, Choice ear)
     {
         if (screen == null) return "Choose the monitor."; if (ear == null) return "Choose the sound output."; if (mouseId == null) return "Find the mouse."; if (keyboardId == null) return "Find the keyboard.";
         if (user.Text.Trim() == "") return "Choose the Windows account."; if (password.Text == "" && !Remembered) return "Type the password. Windows does not let an account without a password in.";
-        return ear.Value != "" && Hardware.Sounds().Count(s => s.Name.Contains(ear.Name)) > 1 ? "Two sound outputs are called " + ear.Name + ". Rename one in Settings > System > Sound." : null;
+        if (Twins(Hardware.Sounds(), ear)) return "Two sound outputs are called " + ear.Name + ". Rename one in Settings > System > Sound.";
+        return Twins(Hardware.Microphones(), (Choice)mic.SelectedItem) ? "Two microphones are called " + mic.Text + ". Rename one in Settings > System > Sound." : null;
     }
 
     async Task Install()
     {
         var screen = monitor.SelectedItem as Choice; var ear = sound.SelectedItem as Choice; var missing = Missing(screen, ear); if (missing != null) { Say(missing, true); return; }
         if (Was("monitor") != screen.Value) { settings["size"] = screen.Size.Width + "x" + screen.Size.Height; settings["scale"] = screen.Scale; }
-        settings["monitor"] = screen.Value; settings["sound"] = ear.Value; settings["user"] = user.Text.Trim(); settings["devices"] = new[] { mouseId, keyboardId }.Distinct().ToArray();
+        settings["monitor"] = screen.Value; settings["sound"] = ear.Value; settings["mic"] = ((Choice)mic.SelectedItem).Value; settings["user"] = user.Text.Trim(); settings["devices"] = new[] { mouseId, keyboardId }.Distinct().ToArray();
         var secret = password.Text; table.Enabled = false; Say("Installing…", false);
         try { await Task.Run(() => Setup.Install(settings, secret)); done = true; go.Text = Lang.Of("Close"); Say("Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat.", false); }
         catch (Exception e) { File.AppendAllText(Setup.Log, "FAILED " + e); Say(e.Message, true); }

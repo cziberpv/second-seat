@@ -29,7 +29,7 @@ static com_ptr<IMMDevice> output(const std::wstring& wanted) {
     if (wanted.empty()) { all->GetDefaultAudioEndpoint(eRender, eConsole, found.put()); return found; }
     com_ptr<IMMDeviceCollection> some; UINT n = 0; winrt::check_hresult(all->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, some.put())); some->GetCount(&n);
     for (UINT i = 0; i < n && !found; i++) {
-        com_ptr<IMMDevice> d; com_ptr<IPropertyStore> about; PROPVARIANT name; PropVariantInit(&name); some->Item(i, d.put());
+        com_ptr<IMMDevice> d; com_ptr<IPropertyStore> about; PROPVARIANT name; PropVariantInit(&name); some->Item(i, d.put()); if (idOf(d.get()) == wanted) return d;
         if (SUCCEEDED(d->OpenPropertyStore(STGM_READ, about.put())) && SUCCEEDED(about->GetValue(PKEY_Device_FriendlyName, &name)) && name.vt == VT_LPWSTR && StrStrIW(name.pwszVal, wanted.c_str())) found = d;
         PropVariantClear(&name);
     }

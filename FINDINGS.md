@@ -80,7 +80,9 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
   Display Control channel. The display driver does not check it. `rdpclip` opens the interface `{1ca05181-a699-450a-9a0c-de4fbe3ddd89}` of
   `RdpIdd_IndirectDisplay&SessionId_N` and sends the layout with `DeviceIoControl` (`0x80000044`, opcode 10). A program of ours did the same as the seat's
   ordinary user and got three real displays of different sizes in a running session: the mouse crosses them, Desktop Duplication captures each. After a
-  reconnect there is one again, so ask again. Undocumented, two runs in a VM, no real graphics card yet.
+  reconnect there is one again, so ask again. Undocumented, seen in a VM only, no real graphics card yet.
+  Since 0.1.4 the program does this. Two things cost us a black monitor: Windows closes a gap between monitors by moving one of them, so the layout
+  you asked for is not the one you get, and each Desktop Duplication has to look for its monitor again after every change.
 
 ## Sound
 
@@ -100,7 +102,8 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
 
 - The second person's monitor still belongs to the first session, so the first person's mouse can wander onto it. Placing that
   monitor so that it touches the others only at a corner stops this: 0 crossings of 63, even with "Ease cursor movement between displays" on.
-  Apply the layout without saving it, and Windows itself remembers the old one.
+  Apply the layout without saving it, and Windows itself remembers the old one. Several such monitors go down like stairs, corner to corner.
+  Taking one from between the owner's monitors makes Windows close the gap, so read the layout back and repeat until it is what you asked for.
 - Programs can still throw the cursor there. Watch for it and put it back.
 - The full-screen window of the second seat must be excluded from Aero Peek (`DWMWA_EXCLUDED_FROM_PEEK`), or hovering over a
   taskbar thumbnail blanks the neighbour's game.

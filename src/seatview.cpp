@@ -35,13 +35,18 @@ void describe(const char* what, com_ptr<IDXGIAdapter1> const& a) { DXGI_ADAPTER_
 
 struct Desktop { com_ptr<ID3D11Device> dev; com_ptr<IDXGIOutputDuplication> dup; };
 
-// A monitor is known by its corner. If Windows has settled on other places, the first from the left is still the first.
+// A monitor is known by its corner. Those that Windows has settled elsewhere are told apart by their order from the left.
 HRESULT duplicate(Desktop& d, const std::vector<Screen>& all, int screen, bool settled) {
-    HRESULT last = DXGI_ERROR_NOT_FOUND; d = {}; using Corner = std::pair<LONG, LONG>; const Corner wanted{all[screen].x, all[screen].y}; const auto before = std::count_if(all.begin(), all.end(), [&](auto& s) { return Corner{s.x, s.y} < wanted; });
+    HRESULT last = DXGI_ERROR_NOT_FOUND; d = {}; using Corner = std::pair<LONG, LONG>; const Corner wanted{all[screen].x, all[screen].y};
     eachAdapter([&](com_ptr<IDXGIAdapter1> const& a) {
         std::map<Corner, com_ptr<IDXGIOutput1>> found; com_ptr<IDXGIOutput> o; DXGI_OUTPUT_DESC at;
         for (UINT i = 0; a->EnumOutputs(i, o.put()) == S_OK; i++, o = nullptr) if (SUCCEEDED(o->GetDesc(&at))) found[{at.DesktopCoordinates.left, at.DesktopCoordinates.top}] = o.as<IDXGIOutput1>();
-        auto mine = found.find(wanted); if (mine == found.end() && settled && found.size() == all.size()) mine = std::next(found.begin(), before); if (mine == found.end()) return false;
+        auto mine = found.find(wanted);
+        if (mine == found.end()) {
+            if (!settled || found.size() != all.size()) return false;
+            std::ptrdiff_t before = 0; for (auto& s : all) { const Corner c{s.x, s.y}; if (!found.erase(c) && c < wanted) before++; }
+            mine = std::next(found.begin(), before);
+        }
         auto dev = deviceOn(a); if (FAILED(last = mine->second->DuplicateOutput(dev.get(), d.dup.put()))) return false;
         d.dev = dev; describe("desktop", a); return true;
     });

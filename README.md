@@ -1,6 +1,6 @@
 # second-seat
 
-**A second person at the same Windows 11 PC, with their own monitor, keyboard, mouse, sound and Windows account.
+**A second person at the same Windows 11 PC, with their own monitors, keyboard, mouse, sound and Windows account.
 No custom drivers, no patched system files, one graphics card for both.**
 
 **[Download the installer](https://github.com/cziberpv/second-seat/releases/latest/download/SecondSeatSetup.exe)** · [How to use it](#trying-it) · [What it cannot do](#limits)
@@ -9,7 +9,7 @@ No custom drivers, no patched system files, one graphics card for both.**
 
 We wanted to play WoW together at home on one PC. ASTER, the commercial multiseat tool we tried, did work, but it broke the
 Snipping Tool, and then its trial ended. So we went looking for how Windows itself could do it. It turned out that nearly
-everything needed is already in the box; this repository is the glue, about 1,700 lines, and
+everything needed is already in the box; this repository is the glue, about 2,700 lines, and
 [**what we found on the way**](FINDINGS.md), which is probably the more useful part.
 
 This is a gift, not a product. It has been in use at our home since December 2026. It is published as is: take the
@@ -25,7 +25,7 @@ sound. So only the slow parts go around it.
 flowchart LR
   subgraph HW1[Second seat]
     KM[Keyboard, mouse]
-    MON[Monitor]
+    MON[Monitors]
     EAR[Headphones]
     MIC[Microphone]
   end
@@ -62,7 +62,7 @@ A tray icon opens and closes it, in English and 15 other languages; [one more](s
 |---|---|
 | Two registry values: `DWMFRAMEINTERVAL` = 15, `PromptOnSecureDesktop` = 0 (UAC prompts are not dimmed, otherwise they would black out both seats) | The `Seat` service, the tray icon in autostart and a shortcut in your Start menu |
 | Child sessions are enabled | Crash dumps for `svchost.exe`, kept in `ProgramData\Seat\crash` |
-| The seat's monitor is moved to touch yours only at a corner, so your mouse cannot wander there | The other user may unlock a remote session (`SeRemoteInteractiveLogonRight`); uninstalling does **not** take this one back |
+| The seat's monitors are moved to touch yours only at a corner, so your mouse cannot wander there | The other user may unlock a remote session (`SeRemoteInteractiveLogonRight`); uninstalling does **not** take this one back |
 | The seat's keyboard and mouse use the UmPass driver, a part of Windows that does nothing | |
 
 ## What it does in practice
@@ -79,13 +79,14 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 ## Limits
 
 - **Two seats, not more.** Windows allows one active child session.
-- **One monitor for the second seat, for now.** We know [how to give it more](FINDINGS.md#picture), the program does not do it yet.
+- **Several monitors for the second seat are new.** They work in a test machine with virtual monitors. The way to get them is [undocumented](FINDINGS.md#picture), and no game has run on them yet.
+- The second seat can play through several sound outputs at once, but has one microphone.
 - The seat lives inside your session: sign out and it closes.
 - **Windows build matters.** Signing in a *different* user was refused on 26300.9457 and works on 26300.9974. We tested Windows 11 Pro and Home (26300.10251).
 - The second account needs a password.
 - Games can tell that they run in a remote session (`SM_REMOTESESSION`). WoW and Factorio do not mind. Kernel anti-cheats: not tested.
 - Bluetooth is experimental: it works with a virtual Bluetooth mouse and keyboard in a test machine, we have not tried real ones. A cable or their own USB receiver is the safe choice.
-- A mouse that shares a USB receiver with yours does not work. Two identical keyboards or mice are told apart by their USB port: after moving the second person's one to another port, press *Find* again.
+- A mouse that shares a USB receiver with yours cannot move alone. Two identical keyboards or mice are told apart by their USB port: after moving the second person's one to another port, run the setup again.
 - A precision touchpad on the second person's keyboard does not move their cursor.
 - Of the input devices only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
 - Not tested: Win+L, sleep. Other people's hardware: one report so far, [everything works](https://github.com/cziberpv/second-seat/pull/1).
@@ -97,11 +98,11 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 ## Trying it
 
 1. Download `SecondSeatSetup.exe` from [Releases](https://github.com/cziberpv/second-seat/releases) and run it.
-2. Choose the monitor, the sound output and, if they need one, the microphone of the second person. Press *Find* and move their mouse, then press a key on their keyboard.
+2. Drag what belongs to the second person to the right. Move a mouse, press a key or play a sound, and its card lights up. Point at the monitors, and each shows its number.
 3. Choose their Windows account, or type a name and a password for a new one.
 4. Press *Install*, then *Open* in the tray icon.
 
-![The setup window: monitor, sound, microphone, mouse, keyboard and Windows account of the second person](media/setup.png)
+![The setup window: two columns, You and Second seat, with the monitors, mice, keyboards, sound outputs, microphones and the Windows account of each](media/setup.png)
 
 Settings > Apps changes the choice or uninstalls.
 

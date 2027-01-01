@@ -5,6 +5,9 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
@@ -40,11 +43,22 @@ class SeatWindow : Window
         { Kind.Microphone, "M 12,2 A 3,3 0 0 1 15,5 V 11 A 3,3 0 0 1 9,11 V 5 A 3,3 0 0 1 12,2 Z M 5,11 A 7,7 0 0 0 19,11 M 12,18 V 22 M 8,22 H 16" } };
     const string Person = "M 12,3 A 4.5,4.5 0 0 1 12,12 A 4.5,4.5 0 0 1 12,3 Z M 3.5,21 A 8.5,6.5 0 0 1 20.5,21", Star = "M 12,2 L 15,8.6 L 22,9.4 L 16.8,14.2 L 18.2,21.2 L 12,17.7 L 5.8,21.2 L 7.2,14.2 L 2,9.4 L 9,8.6 Z", PlaySign = "F0 M 12,0.5 A 11.5,11.5 0 1 1 11.99,0.5 Z M 9,6.5 L 18,12 L 9,17.5 Z";
 
+    class Card : Border
+    {
+        public Action Go; protected override AutomationPeer OnCreateAutomationPeer() { return new Peer(this); }
+        class Peer : FrameworkElementAutomationPeer, IInvokeProvider
+        {
+            readonly Card card; public Peer(Card c) : base(c) { card = c; }
+            protected override AutomationControlType GetAutomationControlTypeCore() { return AutomationControlType.Button; }
+            public override object GetPattern(PatternInterface p) { return p == PatternInterface.Invoke && card.Go != null ? this : base.GetPattern(p); }
+            public void Invoke() { card.Dispatcher.BeginInvoke(card.Go); }
+        }
+    }
     class Lane { public readonly WrapPanel Cards = new WrapPanel { Margin = new Thickness(6, 5, 2, 1) }; public Border Box; public Shape Hole; public void Light(int? side) { Box.Background = side == null ? None : Soft[side.Value]; Box.BorderBrush = side == null ? None : Strong[side.Value]; } }
 
     List<Thing> things = new List<Thing>(); readonly Dictionary<Thing, Border> cards = new Dictionary<Thing, Border>(); readonly Dictionary<Thing, Border> levels = new Dictionary<Thing, Border>(); readonly Dictionary<Thing, DateTime> seen = new Dictionary<Thing, DateTime>();
     readonly Dictionary<IntPtr, string> owners = new Dictionary<IntPtr, string>(); readonly Dictionary<Kind, Lane[]> lanes = new Dictionary<Kind, Lane[]>(); readonly Dictionary<Kind, Action> open = new Dictionary<Kind, Action>(); readonly List<Window> numbers = new List<Window>();
-    readonly Canvas above = new Canvas { IsHitTestVisible = false }; readonly TextBlock said = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) }, about = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontSize = 12.5, MinHeight = 34, Margin = new Thickness(9, 2, 9, 8) };
+    readonly Canvas above = new Canvas { IsHitTestVisible = false }; readonly TextBlock said = new TextBlock { Name = "said", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) }, about = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontSize = 12.5, MinHeight = 34, Margin = new Thickness(9, 2, 9, 8) };
     readonly ComboBox user = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly PasswordBox password = new PasswordBox { Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly Button go = new Button(); readonly FrameworkElement page;
     readonly Dictionary<string, object> settings = Setup.Current; readonly SecurityIdentifier owner = Account.AtTheScreen(); readonly DispatcherTimer plugged = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
     Thing held; Point from, grip; FrameworkElement ghost; bool over, done;
@@ -52,9 +66,9 @@ class SeatWindow : Window
     public SeatWindow()
     {
         Title = "Second seat"; Width = 900; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.CanMinimize; WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = Colour("#f6f7f9"); FontFamily = new FontFamily("Segoe UI"); FontSize = 14; Foreground = Ink; UseLayoutRounding = true;
-        var all = new StackPanel(); var head = Two(); head.Children.Add(Head("You", 0)); head.Children.Add(Head("Second seat", 1)); all.Children.Add(head);
+        var all = new StackPanel(); var head = Two(); head.Children.Add(Head("You", 0)); head.Children.Add(Head("Second seat", 1)); DockPanel.SetDock(head, Dock.Top);
         foreach (Kind k in Enum.GetValues(typeof(Kind))) all.Children.Add(Devices(k)); all.Children.Add(Who());
-        var roll = new ScrollViewer { Content = all, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SystemParameters.WorkArea.Height - 130 }; var foot = Foot(); DockPanel.SetDock(foot, Dock.Bottom); var dock = new DockPanel { Margin = new Thickness(16, 14, 16, 14) }; dock.Children.Add(foot); dock.Children.Add(roll); page = dock;
+        var roll = new ScrollViewer { Content = all, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SystemParameters.WorkArea.Height - 174 }; roll.ScrollChanged += (s, e) => head.Margin = new Thickness(0, 0, roll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? SystemParameters.VerticalScrollBarWidth : 0, 0); var foot = Foot(); DockPanel.SetDock(foot, Dock.Bottom); var dock = new DockPanel { Margin = new Thickness(16, 14, 16, 14) }; dock.Children.Add(foot); dock.Children.Add(head); dock.Children.Add(roll); page = dock;
         var root = new Grid(); root.Children.Add(page); root.Children.Add(above); Content = root;
 
         Scan(); Chosen.Mark(things, settings); Draw(); foreach (var name in Account.Others(owner)) user.Items.Add(name); user.Text = Was("user") ?? (user.Items.Count == 1 ? (string)user.Items[0] : ""); Explain(); if (things.Count(t => t.Kind == Kind.Monitor) < 2) Say("No second monitor found. Plug it in and switch it on.", true);
@@ -135,8 +149,10 @@ class SeatWindow : Window
         cards.Clear(); levels.Clear(); var n = 0;
         foreach (var k in lanes.Keys) for (var side = 0; side < 2; side++)
             {
-                var lane = lanes[k][side]; lane.Cards.Children.Clear(); lane.Hole = null; var must = k == Kind.Monitor || k == Kind.Mouse || k == Kind.Keyboard;
-                foreach (var t in things.Where(t => t.Kind == k && t.Seat == (side == 1))) lane.Cards.Children.Add(cards[t] = Card(t, k == Kind.Monitor ? things.IndexOf(t) + 1 : ++n)); if (lane.Cards.Children.Count > 0) continue;
+                var lane = lanes[k][side]; lane.Cards.Children.Clear(); lane.Hole = null;
+                // A touchpad moves the cursor without saying which device it is, so its owner may have no card here.
+                var must = k == Kind.Monitor || side == 1 && (k == Kind.Mouse || k == Kind.Keyboard);
+                foreach (var t in things.Where(t => t.Kind == k && t.Seat == (side == 1))) lane.Cards.Children.Add(cards[t] = CardOf(t, k == Kind.Monitor ? things.IndexOf(t) + 1 : ++n)); if (lane.Cards.Children.Count > 0) continue;
                 lane.Hole = new Rectangle { Width = 150, Height = k == Kind.Monitor ? 72 : 36, RadiusX = 6, RadiusY = 6, Stroke = must ? Wanted : Colour("#c8cfd8"), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 }, Margin = new Thickness(6) }; lane.Cards.Children.Add(lane.Hole); if (!must) lane.Hole = null;
             }
     }
@@ -165,11 +181,11 @@ class SeatWindow : Window
         return line;
     }
 
-    Border Card(Thing t, int number)
+    Border CardOf(Thing t, int number)
     {
         var side = t.Seat ? 1 : 0; var screen = t.Kind == Kind.Monitor; var c = new Border { Child = screen ? Screen(t, number) : Device(t, Strong[side]), Background = screen ? Strong[side] : Soft[side], BorderBrush = Strong[side], BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 6, 9, 7), Opacity = t.Off ? .45 : 1 };
         if (screen) { c.Width = Math.Max(70, Math.Min(180, 38.0 * t.At.Width / 1000 + 12)); c.Height = Math.Max(50, c.Width * t.At.Height / t.At.Width); c.Padding = new Thickness(0); }
-        var card = new Border { Child = c, BorderThickness = new Thickness(3), BorderBrush = None, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 3, 3), ToolTip = t.Off ? Lang.Of(t.Title + " (off)") : t.Value ?? t.Title, Focusable = !t.Fixed, Cursor = t.Fixed ? Cursors.Arrow : Cursors.Hand }; ToolTipService.SetInitialShowDelay(card, 900); if (t.Fixed) return card;
+        var card = new Card { Child = c, BorderThickness = new Thickness(3), BorderBrush = None, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 3, 3), ToolTip = t.Off ? Lang.Of(t.Title + " (off)") : t.Value ?? t.Title, Focusable = !t.Fixed, Cursor = t.Fixed ? Cursors.Arrow : Cursors.Hand }; ToolTipService.SetInitialShowDelay(card, 900); AutomationProperties.SetName(card, t.Title); if (t.Fixed) return card; card.Go = () => Move(t, !t.Seat);
         card.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) { Move(t, !t.Seat); return; } held = t; from = e.GetPosition(above); grip = e.GetPosition(card); }; return card;
     }
 
@@ -251,6 +267,7 @@ class SeatWindow : Window
     {
         var holes = lanes.Where(l => l.Value.Any(s => s.Hole != null)).ToList(); foreach (var l in holes) { open[l.Key](); foreach (var s in l.Value.Where(s => s.Hole != null)) Blink(s.Hole); }
         var unnamed = user.Text.Trim() == ""; var locked = password.Password == "" && !Remembered; foreach (var field in new Control[] { unnamed ? user : null, locked ? password : null }.Where(f => f != null)) { field.BorderBrush = Wanted; Blink(field); }
+        if (holes.Count > 0) holes[0].Value[0].Box.BringIntoView(); else if (unnamed || locked) user.BringIntoView();
         if (locked && !unnamed) Say("Type the password. Windows does not let an account without a password in.", true); return holes.Count == 0 && !unnamed && !locked;
     }
 

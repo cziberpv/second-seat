@@ -19,7 +19,7 @@ static com_ptr<IMMDevice> microphone() {
     auto all = winrt::create_instance<IMMDeviceEnumerator>(__uuidof(MMDeviceEnumerator)); com_ptr<IMMDeviceCollection> some; com_ptr<IMMDevice> found; UINT n = 0;
     winrt::check_hresult(all->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, some.put())); some->GetCount(&n);
     for (UINT i = 0; i < n && !found; i++) {
-        com_ptr<IMMDevice> d; com_ptr<IPropertyStore> about; PROPVARIANT name; PropVariantInit(&name); some->Item(i, d.put());
+        com_ptr<IMMDevice> d; com_ptr<IPropertyStore> about; PROPVARIANT name; PropVariantInit(&name); some->Item(i, d.put()); LPWSTR id = nullptr; d->GetId(&id); const bool exact = id && wanted == id; CoTaskMemFree(id); if (exact) return d;
         if (SUCCEEDED(d->OpenPropertyStore(STGM_READ, about.put())) && SUCCEEDED(about->GetValue(PKEY_Device_FriendlyName, &name)) && name.vt == VT_LPWSTR && StrStrIW(name.pwszVal, wanted.c_str())) found = d;
         PropVariantClear(&name);
     }

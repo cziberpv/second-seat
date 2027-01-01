@@ -20,8 +20,8 @@ You are about to install a service that runs as SYSTEM, signs in a second accoun
 Windows while the seat is open. Tell them that, and settle these with them, because you cannot know the answers:
 
 - **Which keyboard and mouse belong to the second seat.** Do not guess from the device list: many mice also show up as keyboards.
-  List the devices, ask the person to unplug one, list again.
-- **Which monitor, which sound output and, if they want one, which microphone** belong to it. The monitor should be plugged into the graphics card that will run the
+  List the devices, ask the person to unplug one, list again. Or open the setup window: the card of the device they touch lights up.
+- **Which monitors, which sound outputs and, if they want one, which microphone** belong to it. The monitors should be plugged into the graphics card that will run the
   seat's games: Settings > System > Display > Advanced display names the card of each monitor.
 - **Which Windows account** the second person uses. It must be a local account, not the current one, with a non-empty password.
 - Do they play games with a kernel anti-cheat? Not tested here, the risk is theirs.
@@ -79,18 +79,24 @@ shows its first-run screens instead, the person signs in to it once the normal w
 
 ## 5. seat.json
 
-The person can run `SecondSeatSetup.exe` and choose everything in its window. To do it without the window, copy `seat.example.json` to `seat.json`.
+The person can run `SecondSeatSetup.exe` and choose everything in its window. To do it without the window, copy `seat.example.json` to `seat.json`
+and take the names from the setup itself. It writes one line per device: what it is, its name for `seat.json`, its name for people, and for a monitor its size, place and scale.
 
-| Key | Meaning | Where to find it |
-|---|---|---|
-| `user`, `password` | The second account. The setup encrypts the password (DPAPI, readable by administrators) and deletes this file. Let the person type it in themselves | |
-| `monitor` | A unique part of the monitor's device path, such as `AOC2790` | `Get-PnpDevice -Class Monitor -PresentOnly`, second part of `InstanceId`. For two identical monitors take the `UID…` at its end |
-| `size`, `scale` | The seat's resolution and desktop scale in percent | The recommended values in Settings > Display with that monitor selected, or ask |
-| `devices` | `vid:pid` of the seat's keyboard and mouse, each must match exactly one connected device. For one of two identical devices add `@` and the last part of its USB `InstanceId`: `046D:C534@5&1A2B3C&0&3`. On Bluetooth: `bluetooth:` and the 12 digits of the address | `Get-PnpDevice -Class Mouse,Keyboard -PresentOnly`, `VID_` and `PID_` in `InstanceId`. The address: `Get-PnpDevice -Class Bluetooth`, after `DEV_` |
-| `sound` | A unique part of the output's name. Empty: the default output of the PC | `Get-PnpDevice -Class AudioEndpoint -PresentOnly`. If two outputs have the same name, rename one in Settings > Sound |
-| `mic` | Optional: a unique part of the microphone's name. Empty or absent: no microphone in the seat | The same list, the entries with `{0.0.1.` in `InstanceId` |
-| `tune` | Leave `gfx=1 ack=1`. Other values crashed things, see FINDINGS | |
-| `hold`, `games` | Optional: while one of `games` runs in the seat, the file `hold` exists. For pausing background GPU jobs | |
+```powershell
+Start-Process "$PWD\SecondSeatSetup.exe" /list -Verb RunAs -Wait; Get-Content "$env:TEMP\second-seat-setup.log"
+```
+
+| Key | Meaning |
+|---|---|
+| `user`, `password` | The second account. The setup encrypts the password (DPAPI, readable by administrators) and deletes this file. Let the person type it in themselves |
+| `monitor` | The seat's main monitor: a unique part of its device path, such as `AOC2790` |
+| `size`, `scale` | The seat's resolution and desktop scale in percent. The listed ones are what the monitor has now |
+| `devices` | `vid:pid` of the seat's keyboard and mouse, each must match exactly one connected device. For one of two identical devices add `@` and the last part of its USB `InstanceId`: `046D:C534@5&1A2B3C&0&3`. On Bluetooth: `bluetooth:` and the 12 digits of the address |
+| `more` | Optional: the other monitors of the seat, a list of `{"monitor": "…", "size": "1920x1080", "scale": 100, "at": "2560,0"}`. `at` is the top left corner in pixels, counted from that of the main one. The second person cannot move them in their Settings: what is here comes back on every open |
+| `sound` | A unique part of the output's name, or a list of them: `["Headphones", "Speakers"]`. Empty: the default output of the PC. `[]`: no sound. For outputs with the same name the list gives an identifier, it works too |
+| `mic` | Optional: a unique part of the microphone's name. Empty or absent: no microphone in the seat |
+| `tune` | Leave `gfx=1 ack=1`. Other values crashed things, see FINDINGS |
+| `hold`, `games` | Optional: while one of `games` runs in the seat, the file `hold` exists. For pausing background GPU jobs |
 
 ## 6. Install
 
@@ -132,7 +138,8 @@ Read `service.log` first, then `log\link.log` and `log\freerdp.log`.
 | In the log | Meaning | Do |
 |---|---|---|
 | `Looking for the monitor`, `Signing in as …`, `Waiting for the desktop`, `Taking the mouse and keyboard`, `Starting input and picture` | The steps, in this order | The last one shows where it stopped |
-| `Monitor … not found` | | It is off, or `monitor` is wrong |
+| `Monitor … not found` | | It is off, or its name in `monitor` or `more` is wrong |
+| `Windows keeps … monitors` (`log\send.log`) | The display driver of the child session did not take the layout in `more` | Remove `more` and open again. Please tell us the Windows build |
 | `Windows did not let … in, code …` | Windows refused the sign-in | Check the password by signing in normally. If it is right, look at event 226 in *Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational*: `0x80070005` means this Windows build does not allow another user in a child session. Update Windows |
 | `… code 0002000c` | Remote Desktop Services do not listen yet | Wait a little after a reboot, try again |
 | `The desktop did not appear` | | See step 4 |
@@ -155,12 +162,14 @@ Stuck, or fixed something others will hit too? Open an issue or a pull request a
 | `SeatLink.cs`, `seatlink.cpp` | A process in the first session that connects to the child session through FreeRDP |
 | `HidDevice.cs` | Finding the HID parts of a mouse or keyboard, taking them away from Windows and giving them back |
 | `SeatInput.cs` | HID reports to RDP input |
-| `seatview.cpp` | `send` and `show`: the picture. `apart` and `back`: the monitor layout |
+| `seatview.cpp` | `send` and `show`: the picture, one process per monitor |
+| `seatscreens.cpp` | `apart` and `back`: the monitor layout of the PC. Inside the seat: asking its display driver for more monitors |
 | `seatsound.cpp` | `hear` and `speak`: the sound |
 | `seatmic.cpp` | Inside the link process: records the chosen microphone for the RDP audio input channel |
 | `Session.cs` | Starting processes in other sessions, child session calls |
 | `SeatDoor.cs`, `SeatTray.cs`, `SeatPause.cs` | The pipe between the service and the tray, the tray icon, the `hold` file |
-| `SeatSetup.cs` | The setup: the window, `/quiet`, `/remove` |
+| `SeatSetup.cs` | The setup: installing, `/quiet`, `/remove` |
+| `SeatWindow.cs`, `Hardware.cs`, `Sound.cs` | Its window; what it shows and how that becomes `seat.json`; sound levels and the test sound |
 | `Version.cs`, `version.rc` | The name and version every file carries. `Version.cs` is the only place to change the number |
 | `Lang.cs`, `lang\*.txt` | Translations: one file per language, named after its code (`ru`, `pt`, `zh-Hans`), lines `English = translation`. A new file is all a new language needs. The logs stay English |
 | `seateye.cpp` | Test helper: records what arrives inside the seat |

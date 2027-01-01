@@ -202,6 +202,7 @@ static class Setup
         try
         {
             Application.EnableVisualStyles();
+            if (args.Contains("/list")) { File.WriteAllLines(Log, Hardware.Listed()); return 0; }
             if (!quiet && !remove) { new System.Windows.Application().Run(new SeatWindow()); return 0; }
             if (remove)
             {

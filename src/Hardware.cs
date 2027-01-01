@@ -19,6 +19,8 @@ class Thing
 
 static class Hardware
 {
+    public static IEnumerable<string> Listed() { return Monitors().Concat(Inputs(new Dictionary<IntPtr, string>())).Concat(Sounds(false)).Concat(Sounds(true)).Select(t => t.Kind + "\t" + t.Value + "\t" + t.Title + (t.Kind == Kind.Monitor ? "\t" + t.At.Width + "x" + t.At.Height + " at " + t.At.X + "," + t.At.Y + " scale " + t.Scale : "")); }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Display { public int Size; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Text; public int Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key; }
     [StructLayout(LayoutKind.Sequential)] struct Input { public IntPtr Device; public int Type; }
 

@@ -62,7 +62,6 @@ Installing… = Установлюю…
 No second monitor found. Plug it in and switch it on. = Другий монітор не знайдено. Підключіть його та ввімкніть.
 Pick a local account, or type a new name and password to create one. = Виберіть локальний обліковий запис або введіть нове ім’я та пароль, щоб його створити.
 There is no account called {0} yet. It will be created with the password you type. = Облікового запису {0} ще немає. Його буде створено з паролем, який ви введете.
-Leave the password empty to keep the saved one. = Якщо пароль не змінювався, залиште поле порожнім.
 Type the password {0} signs in with. = Введіть пароль, з яким {0} входить до Windows.
 Type the password. Windows does not let an account without a password in. = Введіть пароль. Без пароля Windows на друге місце не впустить.
 Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat. = Готово. Друге місце відкриває та закриває значок із двома моніторами біля годинника. Якщо його не видно, гляньте під стрілку ^.

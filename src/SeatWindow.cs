@@ -59,7 +59,7 @@ class SeatWindow : Window
     List<Thing> things = new List<Thing>(); readonly Dictionary<Thing, Border> cards = new Dictionary<Thing, Border>(); readonly Dictionary<Thing, Border> levels = new Dictionary<Thing, Border>(); readonly Dictionary<Thing, DateTime> seen = new Dictionary<Thing, DateTime>();
     readonly Dictionary<IntPtr, string> owners = new Dictionary<IntPtr, string>(); readonly Dictionary<Kind, Lane[]> lanes = new Dictionary<Kind, Lane[]>(); readonly Dictionary<Kind, Action> open = new Dictionary<Kind, Action>(); readonly List<Window> numbers = new List<Window>();
     readonly Canvas above = new Canvas { IsHitTestVisible = false }; readonly TextBlock said = new TextBlock { Name = "said", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) }, about = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontSize = 12.5, MinHeight = 34, Margin = new Thickness(9, 2, 9, 8) };
-    readonly ComboBox user = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly PasswordBox password = new PasswordBox { Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly Button go = new Button(); readonly FrameworkElement page;
+    readonly ComboBox user = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly PasswordBox password = new PasswordBox { Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly TextBlock kept = new TextBlock { Text = "●●●●●●●●", FontSize = 11, Foreground = Dim, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 0, 0) }; readonly Button go = new Button(); readonly FrameworkElement page;
     readonly Dictionary<string, object> settings = Setup.Current; readonly SecurityIdentifier owner = Account.AtTheScreen(); readonly DispatcherTimer plugged = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
     Thing held; Point from, grip; FrameworkElement ghost; bool over, done;
 
@@ -72,7 +72,7 @@ class SeatWindow : Window
         var root = new Grid(); root.Children.Add(page); root.Children.Add(above); Content = root;
 
         Scan(); Chosen.Mark(things, settings); Draw(); foreach (var name in Account.Others(owner)) user.Items.Add(name); user.Text = Was("user") ?? (user.Items.Count == 1 ? (string)user.Items[0] : ""); Explain(); if (things.Count(t => t.Kind == Kind.Monitor) < 2) Say("No second monitor found. Plug it in and switch it on.", true);
-        user.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) => { Explain(); Changed(); })); password.PasswordChanged += (s, e) => { user.ClearValue(Control.BorderBrushProperty); password.ClearValue(Control.BorderBrushProperty); Changed(); };
+        user.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) => { Explain(); Changed(); })); password.IsKeyboardFocusedChanged += (s, e) => Explain(); password.PasswordChanged += (s, e) => { Explain(); user.ClearValue(Control.BorderBrushProperty); password.ClearValue(Control.BorderBrushProperty); Changed(); };
 
         PreviewMouseMove += (s, e) => Drag(e.GetPosition(above)); PreviewMouseLeftButtonUp += (s, e) => LetGo(true); LostMouseCapture += (s, e) => { if (ghost != null) LetGo(false); }; PreviewKeyDown += (s, e) => Press(e); SourceInitialized += (s, e) => Hear();
         var beat = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60), IsEnabled = true }; beat.Tick += (s, e) => Pulse(); plugged.Tick += (s, e) => { if (held != null) return; plugged.Stop(); Scan(); Draw(); };
@@ -120,7 +120,7 @@ class SeatWindow : Window
     FrameworkElement Who()
     {
         var two = Two(); var me = new Border { Child = new TextBlock { Text = ((NTAccount)owner.Translate(typeof(NTAccount))).Value.Split('\\').Last(), FontWeight = FontWeights.SemiBold }, Background = Soft[0], BorderBrush = Strong[0], BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(6), Padding = new Thickness(11, 6, 11, 7), Margin = new Thickness(11, 10, 11, 10), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        var line = new WrapPanel { Margin = new Thickness(9, 9, 0, 5) }; line.Children.Add(user); line.Children.Add(new TextBlock { Text = Lang.Of("Password"), Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 8, 0) }); line.Children.Add(password); var right = new StackPanel(); right.Children.Add(line); right.Children.Add(about); Grid.SetColumn(right, 1); two.Children.Add(me); two.Children.Add(right);
+        var line = new WrapPanel { Margin = new Thickness(9, 9, 0, 5) }; line.Children.Add(user); line.Children.Add(new TextBlock { Text = Lang.Of("Password"), Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 8, 0) }); var field = new Grid(); field.Children.Add(password); field.Children.Add(kept); line.Children.Add(field); var right = new StackPanel(); right.Children.Add(line); right.Children.Add(about); Grid.SetColumn(right, 1); two.Children.Add(me); two.Children.Add(right);
         Action show; return Panel(Person, "Windows account", two, out show);
     }
 
@@ -136,8 +136,9 @@ class SeatWindow : Window
 
     void Explain()
     {
+        kept.Visibility = Remembered && password.Password == "" && !password.IsKeyboardFocused ? Visibility.Visible : Visibility.Hidden;
         var name = user.Text.Trim(); var exists = user.Items.Cast<string>().Any(u => u.Equals(name, StringComparison.OrdinalIgnoreCase));
-        about.Text = Lang.Of(name == "" ? "Pick a local account, or type a new name and password to create one." : !exists ? "There is no account called " + name + " yet. It will be created with the password you type." : Remembered ? "Leave the password empty to keep the saved one." : "Type the password " + name + " signs in with.");
+        about.Text = Lang.Of(name == "" ? "Pick a local account, or type a new name and password to create one." : !exists ? "There is no account called " + name + " yet. It will be created with the password you type." : Remembered ? "" : "Type the password " + name + " signs in with.");
     }
 
     void Say(string text, bool bad) { said.Text = Lang.Of(text); said.Foreground = bad ? Wrong : Ink; }

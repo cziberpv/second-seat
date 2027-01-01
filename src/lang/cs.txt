@@ -62,7 +62,6 @@ Installing… = Instaluji…
 No second monitor found. Plug it in and switch it on. = Druhý monitor nebyl nalezen. Připojte ho a zapněte.
 Pick a local account, or type a new name and password to create one. = Vyberte místní účet, nebo napište nové jméno a heslo a účet se vytvoří.
 There is no account called {0} yet. It will be created with the password you type. = Účet {0} zatím neexistuje. Vytvoří se s heslem, které zadáte.
-Leave the password empty to keep the saved one. = Chcete-li ponechat uložené heslo, nechte pole prázdné.
 Type the password {0} signs in with. = Zadejte heslo, kterým se {0} přihlašuje.
 Type the password. Windows does not let an account without a password in. = Zadejte heslo. Účet bez hesla Windows dovnitř nepustí.
 Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat. = Hotovo. Ikona se dvěma monitory vedle hodin (podívejte se i pod šipku ^) otevírá a zavírá druhé místo.

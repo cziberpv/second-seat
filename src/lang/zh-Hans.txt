@@ -62,7 +62,6 @@ Installing… = 正在安装…
 No second monitor found. Plug it in and switch it on. = 找不到第二台显示器。请接好并打开它。
 Pick a local account, or type a new name and password to create one. = 选择一个本地帐户，或输入新的名称和密码来创建帐户。
 There is no account called {0} yet. It will be created with the password you type. = 还没有名为 {0} 的帐户。将使用您输入的密码创建它。
-Leave the password empty to keep the saved one. = 密码留空则继续使用已保存的密码。
 Type the password {0} signs in with. = 请输入 {0} 登录时使用的密码。
 Type the password. Windows does not let an account without a password in. = 请输入密码。Windows 不允许没有密码的帐户登录。
 Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat. = 完成。时钟旁边带两台显示器的图标（也可以点 ^ 箭头查看）用于打开和关闭第二席位。

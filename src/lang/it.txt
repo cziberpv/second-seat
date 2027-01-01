@@ -62,7 +62,6 @@ Installing… = Installazione…
 No second monitor found. Plug it in and switch it on. = Nessun secondo monitor trovato. Collegalo e accendilo.
 Pick a local account, or type a new name and password to create one. = Scegli un account locale oppure scrivi un nuovo nome e una password per crearne uno.
 There is no account called {0} yet. It will be created with the password you type. = L’account {0} non esiste ancora. Verrà creato con la password che scrivi.
-Leave the password empty to keep the saved one. = Lascia vuota la password per mantenere quella salvata.
 Type the password {0} signs in with. = Scrivi la password con cui {0} accede.
 Type the password. Windows does not let an account without a password in. = Scrivi la password. Windows non fa entrare un account senza password.
 Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat. = Fatto. L’icona con due monitor accanto all’orologio (guarda anche sotto la freccia ^) apre e chiude la seconda postazione.

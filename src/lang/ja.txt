@@ -62,7 +62,6 @@ Installing… = インストールしています…
 No second monitor found. Plug it in and switch it on. = 2台目のモニターが見つかりません。接続して電源を入れてください。
 Pick a local account, or type a new name and password to create one. = ローカル アカウントを選ぶか、新しい名前とパスワードを入力して作成してください。
 There is no account called {0} yet. It will be created with the password you type. = {0} というアカウントはまだありません。入力したパスワードで作成されます。
-Leave the password empty to keep the saved one. = 保存済みのパスワードを使う場合は、空欄のままにしてください。
 Type the password {0} signs in with. = {0} がサインインに使うパスワードを入力してください。
 Type the password. Windows does not let an account without a password in. = パスワードを入力してください。パスワードのないアカウントは Windows がサインインを許可しません。
 Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat. = 完了しました。時計の横にある 2 台のモニターのアイコン (^ の中も確認してください) で、2人目の席を開いたり閉じたりできます。

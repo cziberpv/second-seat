@@ -62,7 +62,6 @@ Installing… = Wird installiert…
 No second monitor found. Plug it in and switch it on. = Kein zweiter Monitor gefunden. Schließen Sie ihn an und schalten Sie ihn ein.
 Pick a local account, or type a new name and password to create one. = Wählen Sie ein lokales Konto oder geben Sie einen neuen Namen und ein Kennwort ein, um eines anzulegen.
 There is no account called {0} yet. It will be created with the password you type. = Ein Konto namens {0} gibt es noch nicht. Es wird mit dem eingegebenen Kennwort angelegt.
-Leave the password empty to keep the saved one. = Lassen Sie das Kennwort leer, um das gespeicherte zu behalten.
 Type the password {0} signs in with. = Geben Sie das Kennwort ein, mit dem sich {0} anmeldet.
 Type the password. Windows does not let an account without a password in. = Geben Sie das Kennwort ein. Ohne Kennwort lässt Windows das Konto nicht herein.
 Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat. = Fertig. Das Symbol mit zwei Monitoren neben der Uhr (eventuell hinter dem Pfeil ^) öffnet und schließt den zweiten Arbeitsplatz.

@@ -62,7 +62,6 @@ Installing… = Bezig met installeren…
 No second monitor found. Plug it in and switch it on. = Geen tweede monitor gevonden. Sluit hem aan en zet hem aan.
 Pick a local account, or type a new name and password to create one. = Kies een lokaal account, of typ een nieuwe naam en een wachtwoord om er een te maken.
 There is no account called {0} yet. It will be created with the password you type. = Er is nog geen account met de naam {0}. Het wordt gemaakt met het wachtwoord dat u typt.
-Leave the password empty to keep the saved one. = Laat het wachtwoord leeg om het opgeslagen wachtwoord te houden.
 Type the password {0} signs in with. = Typ het wachtwoord waarmee {0} zich aanmeldt.
 Type the password. Windows does not let an account without a password in. = Typ het wachtwoord. Windows laat een account zonder wachtwoord niet binnen.
 Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat. = Klaar. Het pictogram met twee monitoren naast de klok (kijk ook onder het pijltje ^) opent en sluit de tweede werkplek.

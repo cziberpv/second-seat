@@ -62,7 +62,6 @@ Installing… = Đang cài đặt…
 No second monitor found. Plug it in and switch it on. = Không tìm thấy màn hình thứ hai. Hãy cắm và bật màn hình.
 Pick a local account, or type a new name and password to create one. = Chọn một tài khoản cục bộ, hoặc nhập tên và mật khẩu mới để tạo tài khoản.
 There is no account called {0} yet. It will be created with the password you type. = Chưa có tài khoản {0}. Tài khoản sẽ được tạo với mật khẩu bạn nhập.
-Leave the password empty to keep the saved one. = Để trống mật khẩu nếu muốn giữ mật khẩu đã lưu.
 Type the password {0} signs in with. = Nhập mật khẩu mà {0} dùng để đăng nhập.
 Type the password. Windows does not let an account without a password in. = Hãy nhập mật khẩu. Windows không cho tài khoản không có mật khẩu đăng nhập.
 Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat. = Xong. Biểu tượng hai màn hình cạnh đồng hồ (xem cả trong mũi tên ^) dùng để mở và đóng chỗ thứ hai.

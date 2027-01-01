@@ -62,7 +62,6 @@ Installing… = Yükleniyor…
 No second monitor found. Plug it in and switch it on. = İkinci monitör bulunamadı. Bağlayın ve açın.
 Pick a local account, or type a new name and password to create one. = Yerel bir hesap seçin ya da yeni bir hesap oluşturmak için ad ve parola yazın.
 There is no account called {0} yet. It will be created with the password you type. = {0} adlı bir hesap henüz yok. Yazacağınız parolayla oluşturulacak.
-Leave the password empty to keep the saved one. = Kayıtlı parolayı korumak için bu alanı boş bırakın.
 Type the password {0} signs in with. = {0} hesabının oturum açma parolasını yazın.
 Type the password. Windows does not let an account without a password in. = Parolayı yazın. Windows parolasız bir hesabı içeri almaz.
 Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat. = Tamam. Saatin yanındaki iki monitörlü simge (^ okunun altına da bakın) ikinci koltuğu açar ve kapatır.

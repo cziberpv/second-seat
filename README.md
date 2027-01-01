@@ -79,7 +79,7 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 ## Limits
 
 - **Two seats, not more.** Windows allows one active child session.
-- **Several monitors for the second seat are new.** They work with two on our PC, Factorio on one of them at 70–110 fps, and in a test machine. The way to get them is [undocumented](FINDINGS.md#picture), and we have tried one graphics card.
+- **Several monitors for the second seat are new.** They work with two on our PC, Factorio on one of them at 70–110 fps, and in a test machine. The way to get them is [undocumented](FINDINGS.md#picture), and we have tried one graphics card. If the connection to the seat drops, the second monitor may stay black: close the seat and open it again.
 - The second seat can play through several sound outputs at once, but has one microphone.
 - The seat lives inside your session: sign out and it closes.
 - **Windows build matters.** Signing in a *different* user was refused on 26300.9457 and works on 26300.9974. We tested Windows 11 Pro and Home (26300.10251).
@@ -93,7 +93,7 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 - Not tested: Win+L, sleep. Other people's hardware: one report so far, [everything works](https://github.com/cziberpv/second-seat/pull/1).
 - The binaries are not signed, so Windows warns about an unknown publisher. Defender's machine learning sometimes takes them for a trojan: a small unsigned
   program that runs as SYSTEM and moves keyboards between drivers does look like one. On 31 December it began to quarantine the 0.1.3
-  setup in our clean test VM, though the same file had passed the night before. Microsoft removed that detection the same day, but a new release can
+  setup in our clean test VM, though the same file had passed the night before. Microsoft removed that detection the same day, and did the same for 0.1.4 before its release. A new release can
   run into it again.
 
 ## Trying it

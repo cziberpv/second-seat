@@ -15,6 +15,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -101,6 +102,7 @@ static class Setup
 
     static SecurityIdentifier Sid(string s) { return new SecurityIdentifier(s); }
     static ServiceController Service() { return ServiceController.GetServices().FirstOrDefault(s => s.ServiceName == "Seat"); }
+    public static bool Changing { get { return Me.Equals(Kept, StringComparison.OrdinalIgnoreCase); } }
     public static bool Installed { get { return Service() != null; } }
     public static Dictionary<string, object> Read(string path) { return json.Deserialize<Dictionary<string, object>>(File.ReadAllText(path)); }
     public static Dictionary<string, object> Current { get { return File.Exists(Settings) ? Read(Settings) : new Dictionary<string, object> { { "tune", "gfx=1 ack=1" } }; } }
@@ -128,9 +130,11 @@ static class Setup
         catch (Exception e) { if (!(e is InvalidOperationException || e is Win32Exception)) throw; }
     }
 
+    static void NotOpen() { if (Files.Changed() != null) throw new Exception("The second seat is open. Close it from the tray icon and try again."); }
+
     static void Quiet()
     {
-        if (Files.Changed() != null) throw new Exception("The second seat is open. Close it from the tray icon and try again.");
+        NotOpen();
         var service = Service(); if (service != null && service.Status != ServiceControllerStatus.Stopped) { service.Stop(); service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30)); }
         foreach (var p in Process.GetProcessesByName("Seat").Concat(Process.GetProcessesByName("seatview"))) End(p);
     }
@@ -152,8 +156,30 @@ static class Setup
             File.Delete(secret); var bytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(password), null, DataProtectionScope.LocalMachine);
             using (var f = new FileStream(secret, FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 4096, FileOptions.None, only)) f.Write(bytes, 0, bytes.Length);
         }
-        File.WriteAllText(Settings, "{\r\n" + string.Join(",\r\n", settings.Where(s => s.Key != "password").Select(s => "  " + json.Serialize(s.Key) + ": " + json.Serialize(s.Value))) + "\r\n}\r\n");
+        Write(settings);
         var rights = File.GetAccessControl(Settings); rights.AddAccessRule(new FileSystemAccessRule(owner, FileSystemRights.Modify, AccessControlType.Allow)); File.SetAccessControl(Settings, rights);
+    }
+
+    static void Write(Dictionary<string, object> settings)
+    {
+        File.WriteAllText(Settings, "{\r\n" + string.Join(",\r\n", settings.Where(s => s.Key != "password").Select(s => "  " + json.Serialize(s.Key) + ": " + json.Serialize(s.Value))) + "\r\n}\r\n");
+    }
+
+    static readonly bool Admin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+    static int AsAdmin(string arguments) { using (var p = Process.Start(new ProcessStartInfo(Me, arguments) { Verb = "runas" })) { p.WaitForExit(); return p.ExitCode; } }
+
+    // The owner may write seat.json, so only another account or password takes an administrator.
+    public static void Change(Dictionary<string, object> settings, string password)
+    {
+        if (Admin) { Install(settings, password); return; }
+        NotOpen(); if (password == "") { Write(settings); return; }
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, json.Serialize(new Dictionary<string, object>(settings) { { "password", password } })); var code = AsAdmin("/quiet \"" + file + "\""); if (code == 0) return;
+            var why = Regex.Match(File.ReadAllText(Log), @"^FAILED \S+: (.+?)\r?$", RegexOptions.Multiline); throw new Exception(why.Success ? why.Groups[1].Value : "Setup.exe: " + code);
+        }
+        finally { File.Delete(file); }
     }
 
     // settings == null: only the program is replaced
@@ -192,13 +218,15 @@ static class Setup
     // A running exe cannot be deleted, but it can be moved out of the folder being deleted.
     static void StepOut()
     {
-        if (!Me.Equals(Kept, StringComparison.OrdinalIgnoreCase)) return; const int AfterReboot = 4;
+        if (!Changing) return; const int AfterReboot = 4;
         var aside = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", Path.GetRandomFileName()); File.Move(Me, aside); MoveFileExW(aside, null, AfterReboot);
     }
 
     [STAThread] static int Main(string[] args)
     {
-        var quiet = args.Contains("/quiet"); var remove = args.Contains("/remove"); File.WriteAllText(Log, "");
+        var quiet = args.Contains("/quiet"); var remove = args.Contains("/remove");
+        if ((quiet || remove) && !Admin) try { return AsAdmin(string.Join(" ", args.Select(a => "\"" + a + "\""))); } catch (Win32Exception) { return 1; }
+        File.WriteAllText(Log, "");
         try
         {
             Application.EnableVisualStyles();

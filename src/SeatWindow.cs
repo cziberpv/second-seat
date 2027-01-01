@@ -273,8 +273,8 @@ class SeatWindow : Window
 
     async Task Save()
     {
-        if (!Complete()) return; Chosen.Write(things, settings); settings["user"] = user.Text.Trim(); var secret = password.Password; page.IsEnabled = false; Say("Installing…", false);
-        try { await Task.Run(() => Setup.Install(settings, secret)); done = true; go.Content = Lang.Of("Close"); Say("Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat.", false); }
+        if (!Complete()) return; Chosen.Write(things, settings); settings["user"] = user.Text.Trim(); var secret = password.Password; page.IsEnabled = false; if (!Setup.Changing) Say("Installing…", false);
+        try { await Task.Run(() => Setup.Change(settings, secret)); if (Setup.Changing) { Close(); return; } done = true; go.Content = Lang.Of("Close"); Say("Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat.", false); }
         catch (Exception e) { System.IO.File.AppendAllText(Setup.Log, "FAILED " + e); Say(e.Message, true); }
         page.IsEnabled = true;
     }

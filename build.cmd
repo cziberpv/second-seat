@@ -7,7 +7,7 @@ set opt=/nologo /nowarn:0649 /utf8output /codepage:65001 /platform:x64 /target:w
 set seat=Version.cs SeatTray.cs SeatService.cs SeatLink.cs SeatInput.cs SeatDoor.cs SeatPause.cs Session.cs HidDevice.cs Lang.cs
 set lang=
 for %%f in (lang\*.txt) do call set lang=%%lang%% /resource:%%f,%%~nxf
-set setup=%opt% /main:Setup /win32manifest:setup.manifest /r:System.IO.Compression.dll /r:System.DirectoryServices.AccountManagement.dll /r:%wpf%\PresentationFramework.dll /r:%wpf%\PresentationCore.dll /r:%wpf%\WindowsBase.dll /r:%wpf%\UIAutomationProvider.dll /r:System.Xaml.dll %lang% SeatSetup.cs SeatWindow.cs Hardware.cs Sound.cs %seat%
+set setup=%opt% /main:Setup /r:System.IO.Compression.dll /r:System.DirectoryServices.AccountManagement.dll /r:%wpf%\PresentationFramework.dll /r:%wpf%\PresentationCore.dll /r:%wpf%\WindowsBase.dll /r:%wpf%\UIAutomationProvider.dll /r:System.Xaml.dll %lang% SeatSetup.cs SeatWindow.cs Hardware.cs Sound.cs %seat%
 if "%1"=="setup" goto setup
 if not exist ..\dist mkdir ..\dist
 for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "vs=%%i"
@@ -21,8 +21,8 @@ copy /y "%rdp%\dist\bin\*.dll" ..\dist >nul & copy /y "%rdp%\ssl\bin\*.dll" ..\d
 cl /nologo /D_CRT_SECURE_NO_WARNINGS /EHsc /std:c++17 /O2 /MT /utf-8 /Fo%TEMP%\ /Fe..\dist\seateye.exe seateye.cpp %TEMP%\version.res user32.lib gdi32.lib dwmapi.lib winmm.lib /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup || exit /b 1
 %csc% %opt% /out:..\dist\Seat.exe %lang% %seat% || exit /b 1
 copy /y ..\THIRD-PARTY.txt ..\dist >nul
-%csc% /out:..\dist\Setup.exe %setup% || exit /b 1
+%csc% /out:..\dist\Setup.exe /win32manifest:settings.manifest %setup% || exit /b 1
 :setup
 %WINDIR%\System32\tar.exe -a -cf %TEMP%\seat-dist.zip -C ..\dist . || exit /b 1
-%csc% /out:..\SecondSeatSetup.exe /resource:%TEMP%\seat-dist.zip,dist %setup% || exit /b 1
+%csc% /out:..\SecondSeatSetup.exe /win32manifest:setup.manifest /resource:%TEMP%\seat-dist.zip,dist %setup% || exit /b 1
 echo BUILT

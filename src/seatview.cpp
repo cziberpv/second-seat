@@ -2,6 +2,7 @@
 #include <sddl.h>
 #include <d3dcompiler.h>
 #include <dwmapi.h>
+#include <map>
 #include <thread>
 
 constexpr auto Frame = L"Global\\SeatViewFrame", Ready = L"Global\\SeatViewReady", Renewed = L"Global\\SeatViewRenewed";
@@ -34,16 +35,15 @@ void describe(const char* what, com_ptr<IDXGIAdapter1> const& a) { DXGI_ADAPTER_
 
 struct Desktop { com_ptr<ID3D11Device> dev; com_ptr<IDXGIOutputDuplication> dup; };
 
-HRESULT duplicate(Desktop& d, const Screen& wanted) {
-    HRESULT last = DXGI_ERROR_NOT_FOUND; d = {};
+// A monitor is known by its corner. If Windows has settled on other places, the first from the left is still the first.
+HRESULT duplicate(Desktop& d, const std::vector<Screen>& all, int screen, bool settled) {
+    HRESULT last = DXGI_ERROR_NOT_FOUND; d = {}; using Corner = std::pair<LONG, LONG>; const Corner wanted{all[screen].x, all[screen].y}; const auto before = std::count_if(all.begin(), all.end(), [&](auto& s) { return Corner{s.x, s.y} < wanted; });
     eachAdapter([&](com_ptr<IDXGIAdapter1> const& a) {
-        com_ptr<IDXGIOutput> o; DXGI_OUTPUT_DESC at;
-        for (UINT i = 0; a->EnumOutputs(i, o.put()) == S_OK; i++, o = nullptr) {
-            if (FAILED(o->GetDesc(&at)) || at.DesktopCoordinates.left != wanted.x || at.DesktopCoordinates.top != wanted.y) continue;
-            auto dev = deviceOn(a); if (FAILED(last = o.as<IDXGIOutput1>()->DuplicateOutput(dev.get(), d.dup.put()))) return false;
-            d.dev = dev; describe("desktop", a); return true;
-        }
-        return false;
+        std::map<Corner, com_ptr<IDXGIOutput1>> found; com_ptr<IDXGIOutput> o; DXGI_OUTPUT_DESC at;
+        for (UINT i = 0; a->EnumOutputs(i, o.put()) == S_OK; i++, o = nullptr) if (SUCCEEDED(o->GetDesc(&at))) found[{at.DesktopCoordinates.left, at.DesktopCoordinates.top}] = o.as<IDXGIOutput1>();
+        auto mine = found.find(wanted); if (mine == found.end() && settled && found.size() == all.size()) mine = std::next(found.begin(), before); if (mine == found.end()) return false;
+        auto dev = deviceOn(a); if (FAILED(last = mine->second->DuplicateOutput(dev.get(), d.dup.put()))) return false;
+        d.dev = dev; describe("desktop", a); return true;
     });
     return d.dup ? S_OK : last;
 }
@@ -125,7 +125,7 @@ void send(ULONGLONG end, int screen, const std::vector<Screen>& screens) {
     AnySeat owner; auto ready = signal(Ready, screen, owner), renewed = signal(Renewed, screen, owner); Meter meter{"sent"}; constexpr ULONGLONG Pace = 8;
     while (GetTickCount64() < end) try {
         Desktop desk; HRESULT hr;
-        while (FAILED(hr = duplicate(desk, screens[screen])) && GetTickCount64() < end) Sleep(100);
+        const auto since = GetTickCount64(); while (FAILED(hr = duplicate(desk, screens, screen, GetTickCount64() - since > 15000)) && GetTickCount64() < end) Sleep(100);
         winrt::check_hresult(hr);
         com_ptr<ID3D11DeviceContext> ctx; desk.dev->GetImmediateContext(ctx.put());
         DXGI_OUTDUPL_DESC od{}; desk.dup->GetDesc(&od);

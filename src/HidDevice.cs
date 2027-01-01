@@ -72,11 +72,21 @@ static class HidDevice
     // Touchpad: a keyboard with a precision touchpad does not work as a mouse here, but it must not move the cursor of the first person
     static List<string> Everything() { const string Touchpad = "UP:000D_U:0005"; return Present("HID").Where(p => Driven(p) || Any(p, "SYSTEM_CONSUMER", "SYSTEM_CONTROL", Touchpad)).ToList(); }
 
+    public static string PartOf(string door) { var p = door.Split('#'); return p.Length < 4 ? null : p[0].Substring(p[0].LastIndexOf('\\') + 1) + "\\" + p[1] + "\\" + p[2]; }
+    public static string Described(string part) { return ((string)Known(part, "DeviceDesc") ?? "").Split(';').Last(); }
+
     // The shortest name that still means this device only
     public static string NameOf(string door)
     {
-        var p = door.Split('#'); var full = p.Length < 4 ? null : Name(Above(p[0].Substring(p[0].LastIndexOf('\\') + 1) + "\\" + p[1] + "\\" + p[2])); if (full == null) return null;
+        var part = PartOf(door); var full = part == null ? null : Name(Above(part)); if (full == null) return null;
         var model = full.Split('@')[0]; return Everything().Select(e => Name(Above(e))).Distinct().Count(n => Is(model, n)) > 1 ? full : model;
+    }
+
+    // Gaming mice carry a keyboard for their macros, and gaming keyboards carry a mouse. The USB boot protocol tells which one it was sold as. null: it does not say
+    public static bool? IsMouse(string door)
+    {
+        var part = PartOf(door); var usb = part == null ? null : Above(part).FirstOrDefault(); var kinds = usb == null ? null : Known(usb, "CompatibleIDs") as string[];
+        return kinds == null ? (bool?)null : kinds.Any(k => k.EndsWith("Prot_02")) ? true : kinds.Any(k => k.EndsWith("Prot_01")) ? false : (bool?)null;
     }
 
     public static string Title(string bluetooth) { var end = "DEV_" + bluetooth.Split(':')[1]; return Present("BTHLE").Concat(Present("BTHENUM")).Where(d => d.IndexOf(end, StringComparison.OrdinalIgnoreCase) >= 0).Select(d => (string)Known(d, "FriendlyName")).FirstOrDefault(n => n != null) ?? ""; }

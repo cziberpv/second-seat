@@ -41,7 +41,7 @@ void pull(std::vector<Screen>& all) {
         POINT best{}; long long least = LLONG_MAX;
         for (size_t k = 0; k < i; k++) {
             auto& o = all[k]; const int part = 100; int x = between(s.x, o.x - s.width + part, o.x + o.width - part), y = between(s.y, o.y - s.height + part, o.y + o.height - part);
-            for (POINT p : {POINT{o.x + o.width, y}, POINT{o.x - s.width, y}, POINT{x, o.y + o.height}, POINT{x, o.y - s.height}}) { long long dx = p.x - s.x, dy = p.y - s.y, far = dx * dx + dy * dy; if (far < least && free(p)) { least = far; best = p; } }
+            for (POINT p : {POINT{o.x + o.width, y}, POINT{o.x - s.width, y}, POINT{x, o.y + o.height}, POINT{x, o.y - s.height}}) { long long dx = p.x - s.x, dy = p.y - s.y, away = dx * dx + dy * dy; if (away < least && free(p)) { least = away; best = p; } }
         }
         s.x = best.x; s.y = best.y;
     }

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.DirectoryServices.AccountManagement;
-using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -16,77 +15,12 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Second seat setup")]
-
-class Choice
-{
-    public string Name, Value, Path; public Size Size; public int Scale = 100;
-    public override string ToString() { return Name; }
-}
-
-static class Hardware
-{
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Display { public int Size; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Text; public int Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key; }
-
-    [DllImport("user32", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevicesW(string screen, int index, ref Display display, int flags);
-    [DllImport("user32")] static extern IntPtr MonitorFromPoint(Point at, int otherwise);
-    [DllImport("shcore")] static extern int GetDpiForMonitor(IntPtr monitor, int kind, out int x, out int y);
-    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetRawInputDeviceInfoW(IntPtr device, uint what, StringBuilder text, ref int size);
-    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path, uint access, int share, IntPtr security, int how, uint flags, IntPtr template);
-    [DllImport("hid", CharSet = CharSet.Unicode)] [return: MarshalAs(UnmanagedType.U1)] static extern bool HidD_GetProductString(Microsoft.Win32.SafeHandles.SafeFileHandle device, StringBuilder text, int bytes);
-
-    static IEnumerable<KeyValuePair<string, string>> Present(string kind)
-    {
-        using (var found = new ManagementObjectSearcher("SELECT Name, DeviceID FROM Win32_PnPEntity WHERE Status='OK' AND PNPClass='" + kind + "'").Get())
-            return found.Cast<ManagementObject>().Select(d => new KeyValuePair<string, string>((string)d["DeviceID"], (string)d["Name"])).ToList();
-    }
-
-    public static List<Choice> Sounds() { return Endpoints("{0.0.0.", "The default output of this PC"); }
-    public static List<Choice> Microphones() { return Endpoints("{0.0.1.", "No microphone"); }
-    static List<Choice> Endpoints(string way, string otherwise) { return Present("AudioEndpoint").Where(d => d.Key.Contains(way)).Select(d => new Choice { Name = d.Value, Value = d.Value }).OrderBy(c => c.Name).Concat(new[] { new Choice { Name = Lang.Of(otherwise), Value = "" } }).ToList(); }
-
-    static string PathOf(Screen screen) { var d = new Display { Size = Marshal.SizeOf(typeof(Display)) }; return EnumDisplayDevicesW(screen.DeviceName, 0, ref d, 1) ? d.Id : ""; }
-
-    public static Screen ScreenOf(Choice monitor) { return Screen.AllScreens.FirstOrDefault(s => PathOf(s).IndexOf(monitor.Path, StringComparison.OrdinalIgnoreCase) >= 0); }
-
-    public static List<Choice> SpareMonitors()
-    {
-        var all = Present("Monitor").Select(d => d.Key.Split('\\')).Where(id => id.Length == 3).ToList(); var main = PathOf(Screen.PrimaryScreen);
-        return all.Select(id =>
-        {
-            var c = new Choice { Name = id[1], Path = id[1] + "#" + id[2] + "#", Size = new Size(1920, 1080) };
-            c.Value = all.Count(other => other[1] == id[1]) > 1 ? c.Path : id[1]; ReadEdid(string.Join("\\", id), c); if (c.Size.Height >= 2160) c.Scale = 150;
-            var screen = ScreenOf(c); if (screen == null) return c;
-            int x, y; c.Size = screen.Bounds.Size; if (GetDpiForMonitor(MonitorFromPoint(screen.Bounds.Location, 2), 0, out x, out y) == 0) c.Scale = x * 100 / 96;
-            return c;
-        }).Where(c => main.IndexOf(c.Path, StringComparison.OrdinalIgnoreCase) < 0).OrderBy(c => c.Name).ToList();
-    }
-
-    static void ReadEdid(string id, Choice monitor)
-    {
-        using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + id + @"\Device Parameters"))
-        {
-            var e = k == null ? null : k.GetValue("EDID") as byte[]; if (e == null || e.Length < 128) return;
-            for (int at = 54; at < 126; at += 18)
-                if (e[at] != 0 || e[at + 1] != 0) { if (at == 54) monitor.Size = new Size(e[at + 2] | e[at + 4] >> 4 << 8, e[at + 5] | e[at + 7] >> 4 << 8); }
-                else if (e[at + 3] == 0xfc) monitor.Name = Encoding.ASCII.GetString(e, at + 5, 13).Split('\n')[0].Trim() + " (" + monitor.Name + ")";
-        }
-    }
-
-    public static string InputPath(IntPtr device) { var size = 512; var name = new StringBuilder(size); GetRawInputDeviceInfoW(device, 0x20000007, name, ref size); return name.ToString(); }
-
-    public static string ProductName(string path)
-    {
-        using (var device = CreateFileW(path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) { var name = new StringBuilder(128); return !device.IsInvalid && HidD_GetProductString(device, name, 254) ? name.ToString().Trim() : ""; }
-    }
-}
 
 static class Account
 {
@@ -268,7 +202,7 @@ static class Setup
         try
         {
             Application.EnableVisualStyles();
-            if (!quiet && !remove) { Application.Run(new SetupForm()); return 0; }
+            if (!quiet && !remove) { new System.Windows.Application().Run(new SeatWindow()); return 0; }
             if (remove)
             {
                 if (!quiet && MessageBox.Show(Lang.Of("Remove Second seat? The Windows account of the second person and their files stay."), "Second seat", MessageBoxButtons.OKCancel) != DialogResult.OK) return 0;
@@ -282,137 +216,5 @@ static class Setup
             File.AppendAllText(Log, remove ? "removed" : "installed"); return 0;
         }
         catch (Exception e) { File.AppendAllText(Log, "FAILED " + e); if (!quiet) MessageBox.Show(Lang.Of(e.Message), "Second seat", MessageBoxButtons.OK, MessageBoxIcon.Warning); return 1; }
-    }
-}
-
-class SetupForm : Form
-{
-    [StructLayout(LayoutKind.Sequential)] struct Watch { public ushort Page, Usage; public int Flags; public IntPtr Window; }
-    [DllImport("user32", SetLastError = true)] static extern bool RegisterRawInputDevices(Watch[] what, int count, int size);
-    [DllImport("user32")] static extern int GetRawInputData(IntPtr input, uint what, byte[] data, ref int size, int header);
-
-    readonly TableLayoutPanel table = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Padding = new Padding(18, 14, 18, 14) };
-    readonly ComboBox monitor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, sound = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, mic = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, user = new ComboBox();
-    readonly TextBox password = new TextBox { UseSystemPasswordChar = true }; readonly Label mouse = new Label(), keyboard = new Label(), said = new Label { AutoSize = true }, about = new Label { ForeColor = SystemColors.GrayText, AutoSize = true, Margin = new Padding(3, 0, 3, 8) };
-    readonly Button findMouse = new Button { Text = Lang.Of("Find") }, findKeyboard = new Button { Text = Lang.Of("Find") }, go = new Button { Text = Lang.Of(Setup.Installed ? "Update" : "Install") };
-    readonly Dictionary<string, object> settings = Setup.Current; readonly SecurityIdentifier owner = Account.AtTheScreen();
-    string mouseId, keyboardId; IntPtr clicked; Label wanted; int moved, movedOwn; bool done;
-
-    static readonly Font Big = new Font(SystemFonts.MessageBoxFont.FontFamily, 15), Usual = new Font(SystemFonts.MessageBoxFont.FontFamily, 10);
-
-    public SetupForm()
-    {
-        Text = "Second seat"; Font = Usual; AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen; Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
-
-        Wide(new Label { Text = Lang.Of("What belongs to the second person?"), Font = Big, AutoSize = true, Margin = new Padding(3, 0, 3, 10) });
-        Row("Monitor", monitor, null); Row("Sound", sound, null); Row("Microphone", mic, null); Row("Mouse", mouse, findMouse); Row("Keyboard", keyboard, findKeyboard); Row("Windows account", user, null); Row("Password", password, null);
-        Wide(about); user.TextChanged += (s, e) => Explain();
-        var changes = new LinkLabel { Text = Lang.Of("What exactly changes"), AutoSize = true, Margin = new Padding(3, 0, 3, 10) }; changes.LinkClicked += (s, e) => Process.Start("explorer.exe", "https://github.com/cziberpv/second-seat#what-it-changes-in-windows");
-        Wide(new Label { Text = Lang.Of("This adds a Windows service that runs as SYSTEM. While the seat is open, it also changes a few Windows settings and puts them back on closing."), AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 10, 3, 0) }); Wide(changes);
-        Wide(said); go.AutoSize = true; go.Padding = new Padding(14, 3, 14, 3); go.Anchor = AnchorStyles.Right; table.Controls.Add(go); table.SetColumnSpan(go, 3); Controls.Add(table);
-
-        monitor.DropDown += (s, e) => Fill(monitor, Hardware.SpareMonitors(), null); sound.DropDown += (s, e) => Fill(sound, Hardware.Sounds(), null); mic.DropDown += (s, e) => Fill(mic, Hardware.Microphones(), null); monitor.SelectionChangeCommitted += (s, e) => Flash((Choice)monitor.SelectedItem);
-        findMouse.Click += (s, e) => { if (!(e is MouseEventArgs)) clicked = IntPtr.Zero; Find(mouse, "Now move the mouse of the second person, not the one you are holding."); }; findKeyboard.Click += (s, e) => Find(keyboard, "Now press any key on the keyboard of the second person.");
-        go.Click += async (s, e) => { if (done) Close(); else await Install(); };
-
-        Fill(monitor, Hardware.SpareMonitors(), Was("monitor")); Fill(sound, Hardware.Sounds(), Was("sound")); Fill(mic, Hardware.Microphones(), Was("mic") ?? ""); user.Items.AddRange(Account.Others(owner)); user.Text = Was("user") ?? ""; if (user.Text == "" && user.Items.Count == 1) user.SelectedIndex = 0; Explain();
-        var devices = settings.ContainsKey("devices") ? ((System.Collections.IEnumerable)settings["devices"]).Cast<string>().ToList() : new List<string>();
-        mouse.Text = keyboard.Text = Lang.Of("press Find"); if (devices.Count > 0) { mouseId = devices[0]; keyboardId = devices[devices.Count - 1]; mouse.Text = mouseId; keyboard.Text = keyboardId; }
-        if (monitor.Items.Count == 0) Say("No second monitor found. Plug it in and switch it on.", true);
-    }
-
-    string Was(string key) { return settings.ContainsKey(key) ? settings[key] as string : null; }
-
-    bool Remembered { get { return Setup.KnowsPassword && user.Text.Trim() == Was("user"); } }
-
-    void Explain()
-    {
-        var name = user.Text.Trim(); var exists = user.Items.Cast<string>().Any(u => u.Equals(name, StringComparison.OrdinalIgnoreCase));
-        about.Text = Lang.Of(name == "" ? "Pick a local account, or type a new name and password to create one." : !exists ? "There is no account called " + name + " yet. It will be created with the password you type." : Remembered ? "Leave the password empty to keep the saved one." : "Type the password " + name + " signs in with.");
-    }
-
-    void Row(string name, Control what, Button button)
-    {
-        table.Controls.Add(new Label { Text = Lang.Of(name), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 16, 6) }); what.Width = 400; what.Anchor = AnchorStyles.Left; what.Margin = new Padding(3, 5, 3, 5); table.Controls.Add(what);
-        if (button == null) table.SetColumnSpan(what, 2); else { button.AutoSize = true; table.Controls.Add(button); var label = (Label)what; label.AutoEllipsis = true; label.TextAlign = ContentAlignment.MiddleLeft; }
-    }
-
-    void Wide(Label label) { label.MaximumSize = new Size(620, 0); table.Controls.Add(label); table.SetColumnSpan(label, 3); }
-
-    void Fill(ComboBox box, List<Choice> choices, string chosen)
-    {
-        if (box.SelectedItem != null) chosen = ((Choice)box.SelectedItem).Value;
-        var same = chosen == null ? null : choices.FirstOrDefault(c => chosen == "" ? c.Value == "" : ((c.Path ?? "") + c.Value).IndexOf(chosen, StringComparison.OrdinalIgnoreCase) >= 0);
-        if (same == null && chosen != null) choices.Insert(0, same = new Choice { Name = Lang.Of(chosen + " (off)"), Value = chosen, Path = chosen });
-        box.Items.Clear(); box.Items.AddRange(choices.ToArray()); box.SelectedItem = same ?? (choices.Count == 1 ? choices[0] : null);
-    }
-
-    void Say(string text, bool bad) { said.Text = Lang.Of(text); said.ForeColor = bad ? Color.Firebrick : SystemColors.ControlText; }
-
-    void Flash(Choice choice)
-    {
-        var screen = choice == null ? null : Hardware.ScreenOf(choice); if (screen == null) return;
-        var sign = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = screen.Bounds, BackColor = Color.FromArgb(24, 60, 40), TopMost = true, ShowInTaskbar = false };
-        sign.Controls.Add(new Label { Text = "Second seat", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.White, Font = new Font("Segoe UI", 60) });
-        var end = new System.Windows.Forms.Timer { Interval = 1500, Enabled = true }; end.Tick += (s, e) => { end.Dispose(); sign.Dispose(); }; sign.Show(this); Activate();
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e); const int EvenInBackground = 0x100; const ushort Mouse = 2, Keyboard = 6;
-        RegisterRawInputDevices(new[] { Mouse, Keyboard }.Select(u => new Watch { Page = 1, Usage = u, Flags = EvenInBackground, Window = Handle }).ToArray(), 2, Marshal.SizeOf(typeof(Watch)));
-    }
-
-    void Find(Label what, string how) { wanted = what; moved = movedOwn = 0; if (what == mouse) mouseId = null; else keyboardId = null; what.Text = Lang.Of("waiting…"); Say(how, false); ActiveControl = null; }
-
-    protected override void WndProc(ref Message m) { if (m.Msg == 0xff) Heard(m.LParam); base.WndProc(ref m); }
-
-    // In the find mode the second keyboard must not press the buttons of this window.
-    protected override bool ProcessCmdKey(ref Message m, Keys key) { return wanted == keyboard || base.ProcessCmdKey(ref m, key); }
-
-    void Heard(IntPtr input)
-    {
-        const int Header = 24; var size = 256; var data = new byte[size]; if (GetRawInputData(input, 0x10000003, data, ref size, Header) <= Header) return;
-        var isMouse = BitConverter.ToInt32(data, 0) == 0; var device = (IntPtr)BitConverter.ToInt64(data, 8); if (device == IntPtr.Zero) return;
-        if (isMouse)
-        {
-            if ((BitConverter.ToUInt16(data, Header + 4) & 1) != 0 && wanted != mouse) clicked = device;
-            if (wanted != mouse) return; const int Enough = 40, HandAway = 4000;
-            var way = Math.Abs(BitConverter.ToInt32(data, Header + 12)) + Math.Abs(BitConverter.ToInt32(data, Header + 16));
-            if (device == clicked) { if (movedOwn < HandAway && (movedOwn += way) >= HandAway) Say("This is the mouse you pressed Find with. Press Find with another mouse or from the keyboard, then move this one.", true); return; }
-            moved += way; if (moved < Enough) return;
-        }
-        else if (wanted != keyboard) return;
-        Found(device);
-    }
-
-    void Found(IntPtr device)
-    {
-        var what = wanted; wanted = null; var path = Hardware.InputPath(device); var id = HidDevice.NameOf(path); var name = Hardware.ProductName(path); what.Text = Lang.Of("press Find");
-        if (id == null) Say((name == "" ? "This device" : name) + " is not connected through USB or Bluetooth.", true);
-        else if (id == HidDevice.NameOf(Hardware.InputPath(clicked))) Say("This device shares a USB receiver with your own mouse, and the second seat takes the whole receiver.", true);
-        else { var air = id.StartsWith("bluetooth:"); if (air && name == "") name = HidDevice.Title(id); what.Text = (name + " (" + (air ? "Bluetooth" : id) + ")").Trim(); Say("", false); if (what == mouse) mouseId = id; else keyboardId = id; }
-    }
-
-    static bool Twins(List<Choice> all, Choice one) { return one.Value != "" && all.Count(s => s.Name.Contains(one.Name)) > 1; }
-
-    string Missing(Choice screen, Choice ear)
-    {
-        if (screen == null) return "Choose the monitor."; if (ear == null) return "Choose the sound output."; if (mouseId == null) return "Find the mouse."; if (keyboardId == null) return "Find the keyboard.";
-        if (user.Text.Trim() == "") return "Choose the Windows account."; if (password.Text == "" && !Remembered) return "Type the password. Windows does not let an account without a password in.";
-        if (Twins(Hardware.Sounds(), ear)) return "Two sound outputs are called " + ear.Name + ". Rename one in Settings > System > Sound.";
-        return Twins(Hardware.Microphones(), (Choice)mic.SelectedItem) ? "Two microphones are called " + mic.Text + ". Rename one in Settings > System > Sound." : null;
-    }
-
-    async Task Install()
-    {
-        var screen = monitor.SelectedItem as Choice; var ear = sound.SelectedItem as Choice; var missing = Missing(screen, ear); if (missing != null) { Say(missing, true); return; }
-        if (Was("monitor") != screen.Value) { settings["size"] = screen.Size.Width + "x" + screen.Size.Height; settings["scale"] = screen.Scale; }
-        settings["monitor"] = screen.Value; settings["sound"] = ear.Value; settings["mic"] = ((Choice)mic.SelectedItem).Value; settings["user"] = user.Text.Trim(); settings["devices"] = new[] { mouseId, keyboardId }.Distinct().ToArray();
-        var secret = password.Text; table.Enabled = false; Say("Installing…", false);
-        try { await Task.Run(() => Setup.Install(settings, secret)); done = true; go.Text = Lang.Of("Close"); Say("Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat.", false); }
-        catch (Exception e) { File.AppendAllText(Setup.Log, "FAILED " + e); Say(e.Message, true); }
-        table.Enabled = true;
     }
 }

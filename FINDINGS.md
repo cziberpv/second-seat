@@ -111,6 +111,16 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
   `EVENT_OBJECT_REORDER`, and raise your window again. The neighbour does not notice.
 - If nobody touches the first seat's keyboard, Windows turns off all the monitors, including the one with the game. Keep the display awake while the second seat is in use.
 
+## Two Steams
+
+- Steam writes the process id of the running client to one place for the whole PC: `SteamPID` in `HKLM\SOFTWARE\Valve\Steam` and in its `WOW6432Node` twin.
+  A `steam.exe` that starts, even from a `steam://` shortcut, shuts down the client named there, another person's too, and its game goes with it.
+- What works for us: the second person has their own copy of Steam in another folder, with its own library, started with `-master_ipc_name_override=<name>`.
+  Games started from that client find it; a game started by hand needs the environment variable `steam_master_ipc_name_override=<name>`.
+- The copy still writes its own id to `SteamPID`, and not only when it starts. A small program in the first session puts the first client's id back.
+  With it both clients and two Factorios run side by side, and a click on a `steam://` shortcut closes nobody.
+- The ordinary Steam must not start in the second seat at all: it closes the first person's, then adds itself to autostart there.
+
 ## Roads we left
 
 - **Two real console sessions.** With a kernel debugger attached to a VM we got two live desktops by intervening in three places in

@@ -75,9 +75,12 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
 - After 36 minutes of play TermService crashed in `RDPSERVERBASE.dll`, `CacNx::ProgressiveEntropyEncodeTile+0x13b`. Offering only
   RDPGFX versions 8/8.1 with the THINCLIENT flag makes the server use a different encoder. No crash since.
 - A session survives a TermService crash. Start the service, connect again, and the game is still running.
-- **A child session gets one screen.** `CConnectionEx::Accept` in `termsrv.dll` (26300) sets the monitor limit to 1 for a child session and never asks the
-  `MaxMonitors` policy. Ask for two monitors and you get one wide screen. With that 1 changed to 4 in the memory of a test VM's TermService the same session
-  had two real displays, and Desktop Duplication captured both. So the rest of Windows is ready for it. We do not patch `termsrv`, and know no other way yet.
+- **A child session starts with one screen, and can get more.** `CConnectionEx::Accept` in `termsrv.dll` (26300) sets the monitor limit to 1 for a child
+  session and never asks the `MaxMonitors` policy. But that number only reaches `rdpclip.exe`, the program in the session that answers the client's
+  Display Control channel. The display driver does not check it. `rdpclip` opens the interface `{1ca05181-a699-450a-9a0c-de4fbe3ddd89}` of
+  `RdpIdd_IndirectDisplay&SessionId_N` and sends the layout with `DeviceIoControl` (`0x80000044`, opcode 10). A program of ours did the same as the seat's
+  ordinary user and got three real displays of different sizes in a running session: the mouse crosses them, Desktop Duplication captures each. After a
+  reconnect there is one again, so ask again. Undocumented, two runs in a VM, no real graphics card yet.
 
 ## Sound
 

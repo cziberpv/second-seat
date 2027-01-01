@@ -79,7 +79,7 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 ## Limits
 
 - **Two seats, not more.** Windows allows one active child session.
-- **One monitor for the second seat.** Windows gives a child session a single screen, [here is where](FINDINGS.md#picture).
+- **One monitor for the second seat, for now.** We know [how to give it more](FINDINGS.md#picture), the program does not do it yet.
 - The seat lives inside your session: sign out and it closes.
 - **Windows build matters.** Signing in a *different* user was refused on 26300.9457 and works on 26300.9974. We tested Windows 11 Pro and Home (26300.10251).
 - The second account needs a password.

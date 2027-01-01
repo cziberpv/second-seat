@@ -64,6 +64,7 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
 
 - RDP itself: 14 fps at 2560×1440. The 30 fps cap is lifted by `DWMFRAMEINTERVAL=15` under
   `HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations`, for new sessions, without a reboot. That is still not enough for a game.
+  The value caps what the seat draws: with 15 a 240 Hz monitor got 65 frames a second, with 4 about 200 (in a VM, drawn by the processor).
 - So: Desktop Duplication inside the child session, copy into a `SHARED_NTHANDLE | SHARED_KEYEDMUTEX` texture named in `Global\`,
   open it by name in the first session on the same adapter, present it in a borderless window. In a VM this added 2–3 ms to a 47 ms reference.
   `Windows.Graphics.Capture` refused to capture the monitor there while Explorer was not running.

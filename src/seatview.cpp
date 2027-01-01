@@ -2,6 +2,7 @@
 #include <sddl.h>
 #include <d3dcompiler.h>
 #include <dwmapi.h>
+#include <cmath>
 #include <map>
 #include <thread>
 
@@ -125,9 +126,9 @@ void watchFront() {
     }).detach();
 }
 
-void send(ULONGLONG end, int screen, const std::vector<Screen>& screens) {
+void send(ULONGLONG end, int screen, DWORD interval, const std::vector<Screen>& screens) {
     if (screen == 0) { watchFront(); if (screens.size() > 1) keepScreens(screens, end); }
-    AnySeat owner; auto ready = signal(Ready, screen, owner), renewed = signal(Renewed, screen, owner); Meter meter{"sent"}; constexpr ULONGLONG Pace = 8;
+    AnySeat owner; auto ready = signal(Ready, screen, owner), renewed = signal(Renewed, screen, owner); Meter meter{"sent"}; using Clock = std::chrono::steady_clock; const auto pace = std::chrono::milliseconds(std::min<DWORD>(interval, 8));
     while (GetTickCount64() < end) try {
         Desktop desk; HRESULT hr;
         const auto since = GetTickCount64(); while (FAILED(hr = duplicate(desk, screens, screen, GetTickCount64() - since > 15000)) && GetTickCount64() < end) Sleep(100);
@@ -143,22 +144,22 @@ void send(ULONGLONG end, int screen, const std::vector<Screen>& screens) {
         winrt::handle name; winrt::check_hresult(shared.as<IDXGIResource1>()->CreateSharedHandle(&owner.sa, Access, numbered(Frame, screen).c_str(), name.put()));
         SetEvent(renewed.get()); note("sharing %ux%u format %d", td.Width, td.Height, od.ModeDesc.Format);
 
-        bool stale = false; ULONGLONG published = 0;
+        bool stale = false; Clock::time_point published{};
         auto publish = [&] {
-            published = GetTickCount64(); stale = false;
-            if (key->AcquireSync(0, 8) != S_OK) { meter.skipped++; return; }
+            published = Clock::now(); stale = key->AcquireSync(0, 8) != S_OK;
+            if (stale) { meter.skipped++; return; }
             ctx->CopyResource(shared.get(), clean.get()); pointer.draw(target.get(), (float)td.Width, (float)td.Height); key->ReleaseSync(0); ctx->Flush(); SetEvent(ready.get()); meter.moved++;
         };
         while (GetTickCount64() < end) {
             meter.tick(); DXGI_OUTDUPL_FRAME_INFO info{}; com_ptr<IDXGIResource> frame;
-            hr = desk.dup->AcquireNextFrame(stale ? (UINT)Pace : 200, &info, frame.put());
+            hr = desk.dup->AcquireNextFrame(stale ? (UINT)pace.count() : 200, &info, frame.put());
             if (hr == DXGI_ERROR_WAIT_TIMEOUT) { if (stale) publish(); continue; }
             winrt::check_hresult(hr);
             pointer.follow(desk.dup.get(), info); bool drawn = info.LastPresentTime.QuadPart != 0;
             if (drawn) ctx->CopyResource(clean.get(), frame.as<ID3D11Texture2D>().get());
             desk.dup->ReleaseFrame();
             stale |= info.LastMouseUpdateTime.QuadPart != 0;
-            if (drawn || stale && GetTickCount64() - published >= Pace) publish();
+            if (drawn || stale && Clock::now() - published >= pace) publish();
         }
     } catch (winrt::hresult_error const& e) { note("desktop lost %08lx, starting over", (long)e.code()); Sleep(200); }
 }
@@ -233,6 +234,12 @@ int setApart(const std::vector<std::wstring>& wanted) {
 }
 
 std::wstring screenFor(const std::wstring& wanted) { for (auto& p : Layout(QDC_ONLY_ACTIVE_PATHS).paths) if (shows(p, wanted)) return screenOf(p); return L""; }
+
+int fastest(const std::vector<std::wstring>& wanted) {
+    int hz = 0;
+    for (auto& p : Layout(QDC_ONLY_ACTIVE_PATHS).paths) for (auto& w : wanted) if (auto r = p.targetInfo.refreshRate; shows(p, w) && r.Denominator) { int own = (int)std::lround((double)r.Numerator / r.Denominator); note("%ls %d Hz", w.c_str(), own); hz = std::max(hz, own); }
+    return hz;
+}
 
 void putBack() { note("layout back: %ld", SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_USE_DATABASE_CURRENT)); }
 
@@ -346,9 +353,10 @@ int wmain(int argc, wchar_t** argv) {
     ULONGLONG end = GetTickCount64() + _wtoi(argv[3]) * 1000ull;
     std::wstring what = argv[1]; auto where = argc > 4 ? argv[4] : L""; int screen = _wtoi(where); std::vector<Screen> screens; std::vector<std::wstring> names;
     try {
-        if (what == L"send") { for (int i = 5; i + 4 < argc; i += 5) screens.push_back({_wtoi(argv[i]), _wtoi(argv[i + 1]), _wtoi(argv[i + 2]), _wtoi(argv[i + 3]), _wtoi(argv[i + 4])}); if (screen >= (int)screens.size()) return 2; pull(screens); send(end, screen, screens); }
+        if (what == L"send") { for (int i = 6; i + 4 < argc; i += 5) screens.push_back({_wtoi(argv[i]), _wtoi(argv[i + 1]), _wtoi(argv[i + 2]), _wtoi(argv[i + 3]), _wtoi(argv[i + 4])}); if (screen >= (int)screens.size()) return 2; pull(screens); send(end, screen, _wtoi(argv[5]), screens); }
         else if (what == L"show") { for (int i = 5; i < argc; i++) names.push_back(argv[i]); if (screen >= (int)names.size()) return 2; show(end, screen, names); }
         else if (what == L"apart") { for (int i = 4; i < argc; i++) names.push_back(argv[i]); return names.empty() ? 2 : setApart(names); }
+        else if (what == L"rate") { for (int i = 4; i < argc; i++) names.push_back(argv[i]); return fastest(names); }
         else if (what == L"hear") hear(end, where); else if (what == L"speak") { for (int i = 4; i < argc; i++) names.push_back(argv[i]); speak(end, names); } else if (what == L"back") putBack(); else return 2;
     }
     catch (winrt::hresult_error const& e) { note("error %08lx %ls", (long)e.code(), e.message().c_str()); return 1; }

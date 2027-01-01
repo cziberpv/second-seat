@@ -181,6 +181,8 @@ class Seat
         var screens = seat.Screens; var names = string.Join(" ", screens.Select(s => "\"" + s.monitor + "\"")); var shapes = string.Join(" ", screens.Select(s => s.Shape));
         const int NoneLeft = 5, NotFound = 10; var answer = Arrange("apart", owner, names);
         if (answer != 0) throw new Exception(answer == NoneLeft ? "That would leave you without a monitor" : answer >= NotFound ? "Monitor " + screens[answer - NotFound].monitor + " not found. Is it on?" : "Windows did not give up monitor " + string.Join(", ", screens.Select(s => s.monitor)));
+        // Microsoft documents 15 ms for 60 Hz, and a faster monitor needs less. The value is one for all the seat's monitors, so the fastest decides.
+        var interval = Math.Min(15, 1000 / Math.Max(1, Arrange("rate", owner, names))); Apply(new Setting { path = Frames, name = "DWMFRAMEINTERVAL", value = interval }); Files.Note("a frame every " + interval + " ms");
 
         Step("Signing in as " + seat.user); Session.AllowUnlock(who); WakeRemoteDesktop(); link.Connect(seat, Files.Password());
         Until(() => link.Inside != null, 60, "Windows did not let " + seat.user + " in");
@@ -200,7 +202,7 @@ class Seat
         for (int i = 0; i < screens.Length; i++)
         {
             var log = (i == 0 ? "" : "-" + (i + 1)) + ".log\" " + Forever + " " + i + " ";
-            kept.Add(new Kept(inside, "seatview.exe", "send \"" + Path.Combine(Files.Log, "send") + log + shapes)); kept.Add(new Kept(owner, "seatview.exe", "show \"" + Path.Combine(Files.Log, "show") + log + names));
+            kept.Add(new Kept(inside, "seatview.exe", "send \"" + Path.Combine(Files.Log, "send") + log + interval + " " + shapes)); kept.Add(new Kept(owner, "seatview.exe", "show \"" + Path.Combine(Files.Log, "show") + log + names));
         }
         if (seat.OwnSound && seat.Sounds.Length > 0)
         {

@@ -60,7 +60,7 @@ A tray icon opens and closes it, in English and 15 other languages; [one more](s
 
 | While the seat is open, restored on close (or at the next service start after a crash) | Stays until you uninstall |
 |---|---|
-| Two registry values: `DWMFRAMEINTERVAL` = 15, `PromptOnSecureDesktop` = 0 (UAC prompts are not dimmed, otherwise they would black out both seats) | The `Seat` service, the tray icon in autostart and a shortcut in your Start menu |
+| Two registry values: `DWMFRAMEINTERVAL` = 15 or less, to match the monitor's refresh rate, `PromptOnSecureDesktop` = 0 (UAC prompts are not dimmed, otherwise they would black out both seats) | The `Seat` service, the tray icon in autostart and a shortcut in your Start menu |
 | Child sessions are enabled | Crash dumps for `svchost.exe`, kept in `ProgramData\Seat\crash` |
 | The seat's monitors are moved to touch yours only at a corner, so your mouse cannot wander there | The other user may unlock a remote session (`SeRemoteInteractiveLogonRight`); uninstalling does **not** take this one back |
 | The seat's keyboard and mouse use the UmPass driver, a part of Windows that does nothing | |

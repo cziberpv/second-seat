@@ -48,8 +48,11 @@ inline com_ptr<ID3D11Device> device(UINT vendor) {
     return dev;
 }
 
+struct Screen { int width, height, x, y, scale; };
+void pull(std::vector<Screen>& all);
+void keepScreens(const std::vector<Screen>& wanted, ULONGLONG end);
 void hear(ULONGLONG end, const wchar_t* from);
-void speak(ULONGLONG end, const wchar_t* to);
+void speak(ULONGLONG end, const std::vector<std::wstring>& to);
 
 inline void pump() { for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m); }
 

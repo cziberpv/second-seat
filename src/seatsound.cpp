@@ -115,22 +115,22 @@ public:
     }
 };
 
-static void listen(Queue& queue, ULONGLONG end) {
+static void listen(std::deque<Queue>& queues, ULONGLONG end) {
     Urgent urgent; SECURITY_ATTRIBUTES sa{sizeof(sa)}; winrt::check_bool(ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;OW)(A;;GRGW;;;IU)", SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr));
     winrt::file_handle pipe{CreateNamedPipeW(Pipe, PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 1 << 16, 0, &sa)}; if (!pipe) { note("no pipe: %lu", GetLastError()); ExitProcess(1); }
     std::vector<float> piece; auto read = [&](void* to, DWORD size) { for (DWORD n; size; size -= n, to = (BYTE*)to + n) if (!ReadFile(pipe.get(), to, size, &n, nullptr) || !n) return false; return true; };
     while (GetTickCount64() < end) {
         if (!ConnectNamedPipe(pipe.get(), nullptr) && GetLastError() != ERROR_PIPE_CONNECTED) { Sleep(100); continue; }
-        note("connected"); UINT32 frames;
-        while (read(&frames, sizeof frames) && frames <= Rate) { if (!frames) { queue.rest(); continue; } piece.resize((size_t)frames * Ways); if (!read(piece.data(), frames * Block)) break; queue.put(piece.data(), frames); }
-        queue.rest(); DisconnectNamedPipe(pipe.get()); note("disconnected");
+        note("connected"); UINT32 frames; auto rest = [&] { for (auto& q : queues) q.rest(); };
+        while (read(&frames, sizeof frames) && frames <= Rate) { if (!frames) { rest(); continue; } piece.resize((size_t)frames * Ways); if (!read(piece.data(), frames * Block)) break; for (auto& q : queues) q.put(piece.data(), frames); }
+        rest(); DisconnectNamedPipe(pipe.get()); note("disconnected");
     }
 }
 
-void speak(ULONGLONG end, const wchar_t* to) {
-    Urgent urgent; static Queue queue; std::thread([=] { listen(queue, end); }).detach(); bool complained = false;
+static void play(Queue& queue, const std::wstring& to, ULONGLONG end) {
+    Urgent urgent; bool complained = false;
     while (GetTickCount64() < end) try {
-        Line line; if (!tune(line, to, 0, 0)) { if (!complained) note("no output like %ls", to); complained = true; Sleep(500); continue; }
+        Line line; if (!tune(line, to, 0, 0)) { if (!complained) note("no output like %ls", to.c_str()); complained = true; Sleep(500); continue; }
         complained = false; auto voice = winrt::capture<IAudioRenderClient>(line.client, &IAudioClient::GetService); REFERENCE_TIME period = 0, delay = 0; line.client->GetDevicePeriod(&period, nullptr); line.client->GetStreamLatency(&delay);
         const UINT32 beat = (UINT32)(period * Rate / 10000000), keep = std::min(line.size, beat * 2); BYTE* data; ULONGLONG told = GetTickCount64();
         winrt::check_hresult(voice->GetBuffer(keep, &data)); winrt::check_hresult(voice->ReleaseBuffer(keep, AUDCLNT_BUFFERFLAGS_SILENT)); winrt::check_hresult(line.client->Start()); note("speaking to %ls, beat %u, buffer %u, stream delay %lld us", line.id.c_str(), beat, line.size, delay / 10);
@@ -139,7 +139,12 @@ void speak(ULONGLONG end, const wchar_t* to) {
             UINT32 waiting; winrt::check_hresult(line.client->GetCurrentPadding(&waiting));
             if (waiting < keep) { UINT32 n = keep - waiting; winrt::check_hresult(voice->GetBuffer(n, &data)); queue.take((float*)data, (int)n); winrt::check_hresult(voice->ReleaseBuffer(n, 0)); }
             if (GetTickCount64() - told < 10000) continue;
-            told = GetTickCount64(); int gaps = queue.gaps.exchange(0), jumps = queue.jumps.exchange(0), trims = queue.trims.exchange(0); if (gaps || jumps || trims) note("gaps %d, jumps %d, trims %d, spare %d ms", gaps, jumps, trims, queue.cushion());
+            told = GetTickCount64(); int gaps = queue.gaps.exchange(0), jumps = queue.jumps.exchange(0), trims = queue.trims.exchange(0); if (gaps || jumps || trims) note("%ls: gaps %d, jumps %d, trims %d, spare %d ms", to.c_str(), gaps, jumps, trims, queue.cushion());
         }
     } catch (winrt::hresult_error const& e) { note("voice lost %08lx, starting over", (long)e.code()); Sleep(300); }
+}
+
+void speak(ULONGLONG end, const std::vector<std::wstring>& to) {
+    static std::deque<Queue> queues(to.size()); std::thread([=] { listen(queues, end); }).detach();
+    std::vector<std::thread> voices; for (size_t i = 0; i < to.size(); i++) voices.emplace_back([&, i] { play(queues[i], to[i], end); }); for (auto& v : voices) v.join();
 }

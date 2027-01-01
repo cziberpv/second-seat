@@ -13,7 +13,18 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
-class SeatConfig { public string user, monitor, size, sound, mic, hold; public int scale = 100; public string tune = ""; public string[] devices, games; public bool OwnSound { get { return !Regex.IsMatch(tune ?? "", @"\bear=0\b"); } } }
+class SeatScreen
+{
+    public string monitor, size, at = "0,0"; public int scale = 100;
+    static string Spaced(string pair) { return string.Join(" ", pair.Split('x', ',').Select(n => int.Parse(n).ToString())); }
+    public string Shape { get { return Spaced(size) + " " + Spaced(at) + " " + scale; } }
+}
+class SeatConfig : SeatScreen
+{
+    public string user, mic, hold; public object sound; public SeatScreen[] more = new SeatScreen[0]; public SeatScreen[] Screens { get { return new SeatScreen[] { this }.Concat(more).ToArray(); } }
+    public string[] Sounds { get { return sound is System.Collections.IEnumerable && !(sound is string) ? ((System.Collections.IEnumerable)sound).Cast<string>().ToArray() : new[] { (string)sound ?? "" }; } }
+    public string tune = ""; public string[] devices, games; public bool OwnSound { get { return !Regex.IsMatch(tune ?? "", @"\bear=0\b"); } }
+}
 class Setting { public string path, name; public int? value; }
 class Changed { public List<string> parts = new List<string>(); public List<Setting> settings = new List<Setting>(); public bool children; public int boot; public uint session, owner; }
 
@@ -54,7 +65,7 @@ class Link
 
     public void Connect(SeatConfig seat, string password)
     {
-        to.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "user", seat.user }, { "password", password }, { "size", seat.size }, { "scale", seat.scale }, { "sound", seat.sound ?? "" }, { "mic", seat.mic ?? "" }, { "tune", seat.tune ?? "" } }));
+        to.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "user", seat.user }, { "password", password }, { "size", seat.size }, { "scale", seat.scale }, { "sound", seat.Sounds.FirstOrDefault() ?? "" }, { "mic", seat.mic ?? "" }, { "tune", seat.tune ?? "" } }));
         new Thread(() =>
         {
             try
@@ -167,7 +178,9 @@ class Seat
         var changed = new Changed { owner = owner, children = Session.ChildrenAllowed, boot = Boot(), settings = Wanted.Select(s => new Setting { path = s.path, name = s.name, value = Current(s) }).ToList() };
         Files.Remember(changed); foreach (var s in Wanted) Apply(s);
         Session.ChildrenAllowed = true;
-        const int NotFound = 3; var answer = Arrange("apart", owner, seat.monitor); if (answer != 0) throw new Exception(answer == NotFound ? "Monitor " + seat.monitor + " not found. Is it on?" : "Windows did not give up monitor " + seat.monitor);
+        var screens = seat.Screens; var names = string.Join(" ", screens.Select(s => "\"" + s.monitor + "\"")); var shapes = string.Join(" ", screens.Select(s => s.Shape));
+        const int NoneLeft = 5, NotFound = 10; var answer = Arrange("apart", owner, names);
+        if (answer != 0) throw new Exception(answer == NoneLeft ? "That would leave you without a monitor" : answer >= NotFound ? "Monitor " + screens[answer - NotFound].monitor + " not found. Is it on?" : "Windows did not give up monitor " + string.Join(", ", screens.Select(s => s.monitor)));
 
         Step("Signing in as " + seat.user); Session.AllowUnlock(who); WakeRemoteDesktop(); link.Connect(seat, Files.Password());
         Until(() => link.Inside != null, 60, "Windows did not let " + seat.user + " in");
@@ -184,14 +197,17 @@ class Seat
         Step("Taking the mouse and keyboard"); changed.parts = seat.devices.SelectMany(HidDevice.Parts).Distinct().ToList(); Files.Remember(changed); foreach (var p in changed.parts) HidDevice.Take(p);
         Step("Starting input and picture");
         link.Tell("parts " + string.Join(" ", changed.parts));
-        kept.Add(new Kept(inside, "seatview.exe", "send \"" + Path.Combine(Files.Log, "send.log") + "\" " + Forever));
-        kept.Add(new Kept(owner, "seatview.exe", "show \"" + Path.Combine(Files.Log, "show.log") + "\" " + Forever + " \"" + seat.monitor + "\""));
-        if (seat.OwnSound)
+        for (int i = 0; i < screens.Length; i++)
         {
-            kept.Add(new Kept(owner, "seatview.exe", "speak \"" + Path.Combine(Files.Log, "speak.log") + "\" " + Forever + " \"" + seat.sound + "\""));
+            var log = (i == 0 ? "" : "-" + (i + 1)) + ".log\" " + Forever + " " + i + " ";
+            kept.Add(new Kept(inside, "seatview.exe", "send \"" + Path.Combine(Files.Log, "send") + log + shapes)); kept.Add(new Kept(owner, "seatview.exe", "show \"" + Path.Combine(Files.Log, "show") + log + names));
+        }
+        if (seat.OwnSound && seat.Sounds.Length > 0)
+        {
+            kept.Add(new Kept(owner, "seatview.exe", "speak \"" + Path.Combine(Files.Log, "speak.log") + "\" " + Forever + string.Concat(seat.Sounds.Select(s => " \"" + s + "\""))));
             kept.Add(new Kept(inside, "seatview.exe", "hear \"" + Path.Combine(Files.Log, "hear.log") + "\" " + Forever));
         }
-        open = true; Files.Note("open in session " + inside + " on " + seat.monitor); board.Show(Phase.Open, "since " + DateTime.Now.ToString("HH:mm"));
+        open = true; Files.Note("open in session " + inside + " on " + string.Join(", ", screens.Select(s => s.monitor))); board.Show(Phase.Open, "since " + DateTime.Now.ToString("HH:mm"));
     }
 
     void Test(string what)
@@ -241,9 +257,9 @@ class Seat
         Restore(); Files.Note("closed" + (why == "" ? "" : ": " + why)); board.Show(Phase.Closed, why);
     }
 
-    static int Arrange(string what, uint owner, string monitor)
+    static int Arrange(string what, uint owner, string monitors)
     {
-        var work = Session.Start(owner, Files.Bin + "seatview.exe", what + " \"" + Path.Combine(Files.Log, what + ".log") + "\" 0 \"" + monitor + "\""); for (int i = 0; i < 100 && work.Alive; i++) Thread.Sleep(100);
+        var work = Session.Start(owner, Files.Bin + "seatview.exe", what + " \"" + Path.Combine(Files.Log, what + ".log") + "\" 0 " + monitors); for (int i = 0; i < 100 && work.Alive; i++) Thread.Sleep(100);
         return work.Code;
     }
 

@@ -34,12 +34,16 @@ void describe(const char* what, com_ptr<IDXGIAdapter1> const& a) { DXGI_ADAPTER_
 
 struct Desktop { com_ptr<ID3D11Device> dev; com_ptr<IDXGIOutputDuplication> dup; };
 
-HRESULT duplicate(Desktop& d) {
+HRESULT duplicate(Desktop& d, const Screen& wanted) {
     HRESULT last = DXGI_ERROR_NOT_FOUND; d = {};
     eachAdapter([&](com_ptr<IDXGIAdapter1> const& a) {
-        com_ptr<IDXGIOutput> o; if (a->EnumOutputs(0, o.put()) != S_OK) return false;
-        auto dev = deviceOn(a); if (FAILED(last = o.as<IDXGIOutput1>()->DuplicateOutput(dev.get(), d.dup.put()))) return false;
-        d.dev = dev; describe("desktop", a); return true;
+        com_ptr<IDXGIOutput> o; DXGI_OUTPUT_DESC at;
+        for (UINT i = 0; a->EnumOutputs(i, o.put()) == S_OK; i++, o = nullptr) {
+            if (FAILED(o->GetDesc(&at)) || at.DesktopCoordinates.left != wanted.x || at.DesktopCoordinates.top != wanted.y) continue;
+            auto dev = deviceOn(a); if (FAILED(last = o.as<IDXGIOutput1>()->DuplicateOutput(dev.get(), d.dup.put()))) return false;
+            d.dev = dev; describe("desktop", a); return true;
+        }
+        return false;
     });
     return d.dup ? S_OK : last;
 }
@@ -99,7 +103,8 @@ public:
     }
 };
 
-winrt::handle signal(const wchar_t* name, AnySeat& owner) { winrt::handle h{CreateEventW(&owner.sa, FALSE, FALSE, name)}; winrt::check_bool((bool)h); return h; }
+std::wstring numbered(const wchar_t* name, int screen) { return screen ? name + std::to_wstring(screen + 1) : name; }
+winrt::handle signal(const wchar_t* name, int screen, AnySeat& owner) { winrt::handle h{CreateEventW(&owner.sa, FALSE, FALSE, numbered(name, screen).c_str())}; winrt::check_bool((bool)h); return h; }
 
 // Logs which window came to the front: there is no other way to learn what covered the game for a second.
 void watchFront() {
@@ -115,11 +120,12 @@ void watchFront() {
     }).detach();
 }
 
-void send(ULONGLONG end) {
-    watchFront(); AnySeat owner; auto ready = signal(Ready, owner), renewed = signal(Renewed, owner); Meter meter{"sent"}; constexpr ULONGLONG Pace = 8;
+void send(ULONGLONG end, int screen, const std::vector<Screen>& screens) {
+    if (screen == 0) { watchFront(); if (screens.size() > 1) keepScreens(screens, end); }
+    AnySeat owner; auto ready = signal(Ready, screen, owner), renewed = signal(Renewed, screen, owner); Meter meter{"sent"}; constexpr ULONGLONG Pace = 8;
     while (GetTickCount64() < end) try {
         Desktop desk; HRESULT hr;
-        while (FAILED(hr = duplicate(desk)) && GetTickCount64() < end) Sleep(100);
+        while (FAILED(hr = duplicate(desk, screens[screen])) && GetTickCount64() < end) Sleep(100);
         winrt::check_hresult(hr);
         com_ptr<ID3D11DeviceContext> ctx; desk.dev->GetImmediateContext(ctx.put());
         DXGI_OUTDUPL_DESC od{}; desk.dup->GetDesc(&od);
@@ -129,7 +135,7 @@ void send(ULONGLONG end) {
         com_ptr<ID3D11Texture2D> shared; winrt::check_hresult(desk.dev->CreateTexture2D(&td, nullptr, shared.put())); auto key = shared.as<IDXGIKeyedMutex>();
         auto plain = td; plain.MiscFlags = 0; com_ptr<ID3D11Texture2D> clean; winrt::check_hresult(desk.dev->CreateTexture2D(&plain, nullptr, clean.put()));
         com_ptr<ID3D11RenderTargetView> target; winrt::check_hresult(desk.dev->CreateRenderTargetView(shared.get(), nullptr, target.put())); Pointer pointer(desk.dev, ctx);
-        winrt::handle name; winrt::check_hresult(shared.as<IDXGIResource1>()->CreateSharedHandle(&owner.sa, Access, Frame, name.put()));
+        winrt::handle name; winrt::check_hresult(shared.as<IDXGIResource1>()->CreateSharedHandle(&owner.sa, Access, numbered(Frame, screen).c_str(), name.put()));
         SetEvent(renewed.get()); note("sharing %ux%u format %d", td.Width, td.Height, od.ModeDesc.Format);
 
         bool stale = false; ULONGLONG published = 0;
@@ -181,43 +187,58 @@ bool shows(const DISPLAYCONFIG_PATH_INFO& p, const std::wstring& wanted) {
     return screenOf(p) == wanted || StrStrIW(model.c_str(), wanted.c_str());
 }
 
-enum { Apart = 0, NotFound = 3, Refused = 4 };
+enum { Apart = 0, Moved = 1, Refused = 4, NoneLeft = 5, NotFound = 10 };
 
-// Gives the monitor a screen of its own that the owner's mouse cannot reach, even if it was a duplicate or switched off. The layout is not saved: putBack or a reboot brings the old one back.
-int setApart(const std::wstring& wanted) {
-    Layout now(QDC_ONLY_ACTIVE_PATHS), all(QDC_ALL_PATHS); std::vector<DISPLAYCONFIG_PATH_INFO> others, own;
-    for (auto& p : now.paths) (shows(p, wanted) ? own : others).push_back(p);
-    if (own.size() > 1 || others.empty()) { note("%ls: %zu monitors, others: %zu", wanted.c_str(), own.size(), others.size()); return NotFound; }
-    auto taken = [&](const DISPLAYCONFIG_PATH_SOURCE_INFO& s) { return std::any_of(others.begin(), others.end(), [&](auto& p) { return same(p.sourceInfo, s); }); };
+int place(const std::vector<std::wstring>& wanted) {
+    Layout now(QDC_ONLY_ACTIVE_PATHS), all(QDC_ALL_PATHS); std::vector<DISPLAYCONFIG_PATH_INFO> result, own; std::vector<std::vector<DISPLAYCONFIG_PATH_INFO>> active(wanted.size()); bool moved = false;
+    for (auto& p : now.paths) { auto w = std::find_if(wanted.begin(), wanted.end(), [&](auto& w) { return shows(p, w); }); (w == wanted.end() ? result : active[w - wanted.begin()]).push_back(p); }
+    if (result.empty()) { note("no monitor is left for the owner"); return NoneLeft; }
+    auto uses = [](auto& paths, auto& s) { return std::any_of(paths.begin(), paths.end(), [&](auto& p) { return same(p.sourceInfo, s); }); };
+    auto screen = [&](auto& p) -> DISPLAYCONFIG_SOURCE_MODE& { return now.modes[p.sourceInfo.modeInfoIdx].sourceMode; }; auto end = [&](auto& p) { auto& s = screen(p); return POINTL{s.position.x + (LONG)s.width, s.position.y + (LONG)s.height}; };
 
-    if (own.empty() || taken(own[0].sourceInfo)) {
-        auto free = std::find_if(all.paths.begin(), all.paths.end(), [&](auto& p) { return p.targetInfo.targetAvailable && !taken(p.sourceInfo) && shows(p, wanted); });
-        if (free == all.paths.end()) { note("%ls: no monitor or no free screen", wanted.c_str()); return NotFound; }
-        auto best = ask<DISPLAYCONFIG_TARGET_PREFERRED_MODE>(DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE, free->targetInfo.adapterId, free->targetInfo.id);
-        DISPLAYCONFIG_MODE_INFO mode{}; mode.infoType = DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE; mode.id = free->sourceInfo.id; mode.adapterId = free->sourceInfo.adapterId; mode.sourceMode = {best.width, best.height, DISPLAYCONFIG_PIXELFORMAT_32BPP, {}};
-        own.assign(1, *free); own[0].flags = DISPLAYCONFIG_PATH_ACTIVE; own[0].sourceInfo.modeInfoIdx = (UINT32)now.modes.size(); own[0].targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID; now.modes.push_back(mode);
+    // The main monitor is the one at 0,0. If it goes to the seat, the owner's nearest one takes its place.
+    auto away = [&](auto& p) { auto at = screen(p).position; return std::abs(at.x) + std::abs(at.y); }; auto zero = screen(*std::min_element(result.begin(), result.end(), [&](auto& a, auto& b) { return away(a) < away(b); })).position;
+    std::vector<DISPLAYCONFIG_PATH_INFO> shifted; for (auto& p : result) if (!uses(shifted, p.sourceInfo)) { screen(p).position.x -= zero.x; screen(p).position.y -= zero.y; shifted.push_back(p); }
+    auto corner = end(*std::max_element(result.begin(), result.end(), [&](auto& a, auto& b) { auto p = end(a), q = end(b); return p.x < q.x || p.x == q.x && p.y < q.y; }));
+
+    for (size_t i = 0; i < wanted.size(); i++) {
+        auto name = wanted[i].c_str(); if (active[i].size() > 1) { note("%ls: %zu monitors", name, active[i].size()); return NotFound + (int)i; }
+        auto taken = [&](auto& s) { return uses(result, s) || std::any_of(active.begin() + i + 1, active.end(), [&](auto& later) { return uses(later, s); }); };
+        if (!active[i].empty() && !taken(active[i][0].sourceInfo)) own = active[i];
+        else {
+            auto free = std::find_if(all.paths.begin(), all.paths.end(), [&](auto& p) { return p.targetInfo.targetAvailable && !taken(p.sourceInfo) && shows(p, wanted[i]); });
+            if (free == all.paths.end()) { note("%ls: no monitor or no free screen", name); return NotFound + (int)i; }
+            auto best = ask<DISPLAYCONFIG_TARGET_PREFERRED_MODE>(DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE, free->targetInfo.adapterId, free->targetInfo.id);
+            DISPLAYCONFIG_MODE_INFO mode{}; mode.infoType = DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE; mode.id = free->sourceInfo.id; mode.adapterId = free->sourceInfo.adapterId; mode.sourceMode = {best.width, best.height, DISPLAYCONFIG_PIXELFORMAT_32BPP, {LONG_MIN, 0}};
+            own.assign(1, *free); own[0].flags = DISPLAYCONFIG_PATH_ACTIVE; own[0].sourceInfo.modeInfoIdx = (UINT32)now.modes.size(); own[0].targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID; now.modes.push_back(mode);
+        }
+        auto& at = screen(own[0]).position; if (at.x == corner.x && at.y == corner.y) note("%ls apart at %ld,%ld as %ls", name, at.x, at.y, screenOf(own[0]).c_str()); else { at = corner; moved = true; }
+        corner = end(own[0]); result.push_back(own[0]);
     }
+    if (!moved) return Apart;
+    LONG r = SetDisplayConfig((UINT32)result.size(), result.data(), (UINT32)now.modes.size(), now.modes.data(), SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES);
+    note("layout: %ld", r); return r ? Refused : Moved;
+}
 
-    POINTL corner{LONG_MIN, 0};
-    for (auto& p : others) {
-        auto& s = now.modes[p.sourceInfo.modeInfoIdx].sourceMode; LONG right = s.position.x + (LONG)s.width, bottom = s.position.y + (LONG)s.height;
-        if (right > corner.x || right == corner.x && bottom > corner.y) corner = {right, bottom};
-    }
-    now.modes[own[0].sourceInfo.modeInfoIdx].sourceMode.position = corner; others.push_back(own[0]);
-    LONG r = SetDisplayConfig((UINT32)others.size(), others.data(), (UINT32)now.modes.size(), now.modes.data(), SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES);
-    note("%ls apart at %ld,%ld as %ls: %ld", wanted.c_str(), corner.x, corner.y, screenOf(own[0]).c_str(), r); return r ? Refused : Apart;
+// Gives the seat's monitors screens of their own, even if they were duplicates or switched off. They stand corner to corner, where the owner's mouse cannot get.
+// Windows closes the gaps between the owner's monitors, and that moves the corner. The layout is not saved: putBack or a reboot brings the old one back.
+int setApart(const std::vector<std::wstring>& wanted) {
+    for (int i = 0; i < 4; i++) if (int r = place(wanted); r != Moved) return r;
+    note("Windows keeps moving the monitors"); return Apart;
 }
 
 std::wstring screenFor(const std::wstring& wanted) { for (auto& p : Layout(QDC_ONLY_ACTIVE_PATHS).paths) if (shows(p, wanted)) return screenOf(p); return L""; }
 
 void putBack() { note("layout back: %ld", SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_USE_DATABASE_CURRENT)); }
 
+bool within(const std::vector<RECT>& seat, POINT p) { return std::any_of(seat.begin(), seat.end(), [&](auto& r) { return PtInRect(&r, p); }); }
+
 // The mouse cannot leave the corner by itself, so a cursor thrown there by a program is returned to where it was.
 struct Herd {
     POINT last{}; bool known = false;
-    void operator()(const RECT& seat) {
+    void operator()(const std::vector<RECT>& seat) {
         POINT now; if (!GetCursorPos(&now)) return;
-        if (!PtInRect(&seat, now)) { last = now; known = true; return; }
+        if (!within(seat, now)) { last = now; known = true; return; }
         if (!known) { MONITORINFO main{sizeof(main)}; GetMonitorInfoW(MonitorFromPoint({}, MONITOR_DEFAULTTOPRIMARY), &main); last = {(main.rcMonitor.left + main.rcMonitor.right) / 2, (main.rcMonitor.top + main.rcMonitor.bottom) / 2}; }
         SetCursorPos(last.x, last.y); note("cursor back from %ld,%ld to %ld,%ld", now.x, now.y, last.x, last.y);
     }
@@ -227,19 +248,19 @@ struct Herd {
 class Rescue {
     HWND lost{}; ULONGLONG since = 0; int tries = 0;
     static LONG area(const RECT& r) { return (r.right - r.left) * (r.bottom - r.top); }
-    static bool hidden(HWND w, const RECT& seat) {
+    static bool hidden(HWND w, const std::vector<RECT>& seat) {
         const LONG framed = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX; RECT r, part;
-        if (!w || !(GetWindowLongW(w, GWL_STYLE) & framed) || !IsWindowVisible(w) || IsIconic(w) || !GetWindowRect(w, &r) || !IntersectRect(&part, &r, &seat)) return false;
-        struct Seen { RECT window, seat; LONG area; } seen{r, seat, 0};
-        EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR, HDC, LPRECT at, LPARAM to) -> BOOL { auto s = (Seen*)to; RECT both; if (!EqualRect(at, &s->seat) && IntersectRect(&both, at, &s->window)) s->area += area(both); return TRUE; }, (LPARAM)&seen);
+        if (!w || !(GetWindowLongW(w, GWL_STYLE) & framed) || !IsWindowVisible(w) || IsIconic(w) || !GetWindowRect(w, &r) || std::none_of(seat.begin(), seat.end(), [&](auto& s) { return IntersectRect(&part, &r, &s); })) return false;
+        struct Seen { RECT window; const std::vector<RECT>& seat; LONG area; } seen{r, seat, 0};
+        EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR, HDC, LPRECT at, LPARAM to) -> BOOL { auto s = (Seen*)to; RECT both; if (!within(s->seat, {at->left, at->top}) && IntersectRect(&both, at, &s->window)) s->area += area(both); return TRUE; }, (LPARAM)&seen);
         return seen.area < area(r) / 10;
     }
 public:
-    void operator()(const RECT& seat) {
+    void operator()(const std::vector<RECT>& seat) {
         HWND w = GetAncestor(GetForegroundWindow(), GA_ROOT); if (!hidden(w, seat)) { lost = nullptr; return; }
         ULONGLONG now = GetTickCount64(); if (w != lost) { lost = w; since = now; tries = 0; return; }
         // A window that is still being restored goes back to its old place, so it gets time to settle and more than one try.
-        POINT mouse; if (tries == 5 || now - since < 150 || !GetCursorPos(&mouse) || PtInRect(&seat, mouse)) return;
+        POINT mouse; if (tries == 5 || now - since < 150 || !GetCursorPos(&mouse) || within(seat, mouse)) return;
         since = now; tries++; MONITORINFO to{sizeof(to)}; GetMonitorInfoW(MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST), &to); const RECT& free = to.rcWork;
         WINDOWPLACEMENT place{sizeof(place)}; GetWindowPlacement(w, &place); bool large = IsZoomed(w); RECT r = place.rcNormalPosition; if (!large) GetWindowRect(w, &r);
         int width = std::min(r.right - r.left, free.right - free.left), height = std::min(r.bottom - r.top, free.bottom - free.top);
@@ -270,21 +291,22 @@ public:
     ~Uncovered() { for (auto h : {shown, front, order}) UnhookWinEvent(h); }
 };
 
-void show(ULONGLONG end, const wchar_t* wanted) {
-    auto screen = screenFor(wanted); auto name = screen.c_str();
-    RECT r = monitor(name); ULONGLONG placed = 0; if (IsRectEmpty(&r)) { note("error: no monitor %ls", name); return; }
+void show(ULONGLONG end, int screen, const std::vector<std::wstring>& wanted) {
+    std::vector<std::wstring> names; for (auto& w : wanted) names.push_back(screenFor(w)); auto name = names[screen].c_str(); std::vector<RECT> seat;
+    auto look = [&] { seat.clear(); for (auto& n : names) if (RECT at = monitor(n.c_str()); !IsRectEmpty(&at)) seat.push_back(at); }; look();
+    RECT r = monitor(name); ULONGLONG placed = 0; if (IsRectEmpty(&r)) { note("error: no monitor %ls", wanted[screen].c_str()); return; }
     WNDCLASSW wc{}; wc.lpfnWndProc = DefWindowProcW; wc.lpszClassName = L"SeatView"; RegisterClassW(&wc);
     HWND w = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"SeatView", L"Seat view", WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, nullptr, nullptr);
     BOOL stay = TRUE; DwmSetWindowAttribute(w, DWMWA_EXCLUDED_FROM_PEEK, &stay, sizeof stay);
     ShowWindow(w, SW_SHOWNOACTIVATE); Uncovered uncovered(w);
-    AnySeat owner; auto ready = signal(Ready, owner), renewed = signal(Renewed, owner); HANDLE wait[] = {renewed.get(), ready.get()}; Meter meter{"shown"}; Herd herd; Rescue rescue;
+    AnySeat owner; auto ready = signal(Ready, screen, owner), renewed = signal(Renewed, screen, owner); HANDLE wait[] = {renewed.get(), ready.get()}; Meter meter{"shown"}; Herd herd; Rescue rescue; auto guard = [&] { if (screen == 0) { herd(seat); rescue(seat); } };
     while (GetTickCount64() < end) try {
         com_ptr<ID3D11Device> dev; com_ptr<ID3D11Texture2D> shared;
         auto attach = [&](com_ptr<IDXGIAdapter1> const& a) {
-            auto d = deviceOn(a); if (FAILED(d.as<ID3D11Device1>()->OpenSharedResourceByName(Frame, Access, IID_PPV_ARGS(shared.put())))) return false;
+            auto d = deviceOn(a); if (FAILED(d.as<ID3D11Device1>()->OpenSharedResourceByName(numbered(Frame, screen).c_str(), Access, IID_PPV_ARGS(shared.put())))) return false;
             dev = d; describe("view", a); return true;
         };
-        while (!eachAdapter(attach) && GetTickCount64() < end) { pump(); herd(r); rescue(r); Sleep(100); }
+        while (!eachAdapter(attach) && GetTickCount64() < end) { pump(); guard(); Sleep(100); }
         if (!shared) return;
         auto key = shared.as<IDXGIKeyedMutex>(); com_ptr<ID3D11DeviceContext> ctx; dev->GetImmediateContext(ctx.put());
         D3D11_TEXTURE2D_DESC td{}; shared->GetDesc(&td); note("showing %ux%u at %ld,%ld", td.Width, td.Height, r.left, r.top);
@@ -295,9 +317,9 @@ void show(ULONGLONG end, const wchar_t* wanted) {
         dev.as<IDXGIDevice1>()->SetMaximumFrameLatency(1);
         SetEvent(ready.get());
         while (GetTickCount64() < end) {
-            DWORD what = MsgWaitForMultipleObjects(2, wait, FALSE, 50, QS_ALLINPUT); pump(); herd(r); rescue(r); meter.tick();
+            DWORD what = MsgWaitForMultipleObjects(2, wait, FALSE, 50, QS_ALLINPUT); pump(); guard(); meter.tick();
             if (GetTickCount64() - placed > 1000) {
-                placed = GetTickCount64(); RECT now = monitor(name);
+                placed = GetTickCount64(); look(); RECT now = monitor(name);
                 if (!IsRectEmpty(&now) && !EqualRect(&now, &r)) { r = now; SetWindowPos(w, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE); note("monitor moved to %ld,%ld", r.left, r.top); }
             }
             if (what == WAIT_OBJECT_0) break;
@@ -317,10 +339,12 @@ int wmain(int argc, wchar_t** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); timeBeginPeriod(1); SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
     if (argc < 4 || !(logfile = _wfsopen(argv[2], L"w", _SH_DENYWR))) return 2;
     ULONGLONG end = GetTickCount64() + _wtoi(argv[3]) * 1000ull;
-    std::wstring what = argv[1]; auto where = argc > 4 ? argv[4] : L"";
+    std::wstring what = argv[1]; auto where = argc > 4 ? argv[4] : L""; int screen = _wtoi(where); std::vector<Screen> screens; std::vector<std::wstring> names;
     try {
-        if (what == L"send") send(end); else if (what == L"show") show(end, where); else if (what == L"hear") hear(end, where); else if (what == L"speak") speak(end, where);
-        else if (what == L"apart") return setApart(where); else if (what == L"back") putBack(); else return 2;
+        if (what == L"send") { for (int i = 5; i + 4 < argc; i += 5) screens.push_back({_wtoi(argv[i]), _wtoi(argv[i + 1]), _wtoi(argv[i + 2]), _wtoi(argv[i + 3]), _wtoi(argv[i + 4])}); if (screen >= (int)screens.size()) return 2; pull(screens); send(end, screen, screens); }
+        else if (what == L"show") { for (int i = 5; i < argc; i++) names.push_back(argv[i]); if (screen >= (int)names.size()) return 2; show(end, screen, names); }
+        else if (what == L"apart") { for (int i = 4; i < argc; i++) names.push_back(argv[i]); return names.empty() ? 2 : setApart(names); }
+        else if (what == L"hear") hear(end, where); else if (what == L"speak") { for (int i = 4; i < argc; i++) names.push_back(argv[i]); speak(end, names); } else if (what == L"back") putBack(); else return 2;
     }
     catch (winrt::hresult_error const& e) { note("error %08lx %ls", (long)e.code(), e.message().c_str()); return 1; }
     note("finished"); return 0;

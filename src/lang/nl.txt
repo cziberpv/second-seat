@@ -3,6 +3,7 @@ Close the second seat = Tweede werkplek sluiten
 Close = Sluiten
 Cancel = Annuleren
 Try again = Opnieuw proberen
+Settings = Instellingen
 Quit the program = Programma afsluiten
 Second seat open = Tweede werkplek open
 Second seat opening = Tweede werkplek wordt geopend

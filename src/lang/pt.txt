@@ -3,6 +3,7 @@ Close the second seat = Fechar o segundo posto
 Close = Fechar
 Cancel = Cancelar
 Try again = Tentar novamente
+Settings = Configurações
 Quit the program = Sair do programa
 Second seat open = Segundo posto aberto
 Second seat opening = Abrindo o segundo posto

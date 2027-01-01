@@ -3,6 +3,7 @@ Close the second seat = Đóng chỗ thứ hai
 Close = Đóng
 Cancel = Hủy
 Try again = Thử lại
+Settings = Cài đặt
 Quit the program = Thoát chương trình
 Second seat open = Chỗ thứ hai đang mở
 Second seat opening = Đang mở chỗ thứ hai

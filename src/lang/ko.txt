@@ -3,6 +3,7 @@ Close the second seat = 두 번째 자리 닫기
 Close = 닫기
 Cancel = 취소
 Try again = 다시 시도
+Settings = 설정
 Quit the program = 프로그램 종료
 Second seat open = 두 번째 자리 열림
 Second seat opening = 두 번째 자리 여는 중

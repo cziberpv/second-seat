@@ -104,7 +104,7 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 
 ![The setup window: two columns, You and Second seat, with the monitors, mice, keyboards, sound outputs, microphones and the Windows account of each](media/setup.png)
 
-Settings > Apps changes the choice or uninstalls.
+*Settings* in the tray icon changes the choice while the second seat is closed. To uninstall: Settings > Apps.
 
 To build it yourself, or if something goes wrong, give it to your AI agent (Claude Code, Codex or another one that can run commands):
 

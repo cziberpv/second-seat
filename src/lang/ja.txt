@@ -3,6 +3,7 @@ Close the second seat = 2人目の席を閉じる
 Close = 閉じる
 Cancel = キャンセル
 Try again = 再試行
+Settings = 設定
 Quit the program = プログラムを終了
 Second seat open = 2人目の席は使用中
 Second seat opening = 2人目の席を開いています

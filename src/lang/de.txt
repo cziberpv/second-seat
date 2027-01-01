@@ -3,6 +3,7 @@ Close the second seat = Zweiten Arbeitsplatz schließen
 Close = Schließen
 Cancel = Abbrechen
 Try again = Erneut versuchen
+Settings = Einstellungen
 Quit the program = Programm beenden
 Second seat open = Zweiter Arbeitsplatz geöffnet
 Second seat opening = Zweiter Arbeitsplatz wird geöffnet

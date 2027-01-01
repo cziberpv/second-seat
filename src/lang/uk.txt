@@ -3,6 +3,7 @@ Close the second seat = Закрити друге місце
 Close = Закрити
 Cancel = Скасувати
 Try again = Спробувати ще раз
+Settings = Налаштувати
 Quit the program = Вийти з програми
 Second seat open = Друге місце відкрито
 Second seat opening = Друге місце відкривається

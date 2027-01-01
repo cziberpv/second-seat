@@ -3,6 +3,7 @@ Close the second seat = İkinci koltuğu kapat
 Close = Kapat
 Cancel = İptal
 Try again = Yeniden dene
+Settings = Ayarlar
 Quit the program = Programdan çık
 Second seat open = İkinci koltuk açık
 Second seat opening = İkinci koltuk açılıyor

@@ -1,4 +1,6 @@
 using System;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -14,16 +16,17 @@ class SeatTray : ApplicationContext
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
 
     readonly NotifyIcon icon = new NotifyIcon { Visible = true }; readonly Control ui = new Control();
-    readonly ToolStripMenuItem state = new ToolStripMenuItem { Enabled = false }, act = new ToolStripMenuItem();
+    readonly ToolStripMenuItem state = new ToolStripMenuItem { Enabled = false }, act = new ToolStripMenuItem(), setup = new ToolStripMenuItem(Lang.Of("Settings"));
     readonly System.Windows.Forms.Timer blink = new System.Windows.Forms.Timer { Interval = 450 };
     Phase phase = Phase.Closed; bool lit = true, known; volatile StreamWriter service; readonly SeatPause pause;
 
     SeatTray(WaitHandle greet)
     {
         ui.CreateControl(); var handle = ui.Handle;
-        icon.ContextMenuStrip = new ContextMenuStrip(); icon.ContextMenuStrip.Items.AddRange(new ToolStripItem[] { state, new ToolStripSeparator(), act, new ToolStripSeparator(), new ToolStripMenuItem(Lang.Of("Quit the program"), null, (s, e) => Exit()) });
+        icon.ContextMenuStrip = new ContextMenuStrip(); icon.ContextMenuStrip.Items.AddRange(new ToolStripItem[] { state, new ToolStripSeparator(), act, setup, new ToolStripSeparator(), new ToolStripMenuItem(Lang.Of("Quit the program"), null, (s, e) => Exit()) });
         icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) typeof(NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(icon, null); };
         act.Click += (s, e) => Ask(phase == Phase.Closed || phase == Phase.Failed ? "open" : "close");
+        setup.Click += (s, e) => { try { Process.Start(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Setup.exe")); } catch (Win32Exception) { } };
         blink.Tick += (s, e) => { lit = !lit; Draw(); };
         Show(Phase.Failed, "The service is not responding"); new Thread(Listen) { IsBackground = true }.Start(); pause = new SeatPause(() => known ? phase : (Phase?)null);
         ThreadPool.RegisterWaitForSingleObject(greet, (s, late) => ui.BeginInvoke((Action)(() => icon.ShowBalloonTip(10000, "Second seat", Lang.Of("The icon is next to the clock, look under ^ too."), ToolTipIcon.Info))), null, Timeout.Infinite, false);
@@ -61,7 +64,7 @@ class SeatTray : ApplicationContext
         var fell = now == Phase.Failed && phase != Phase.Failed && known; phase = now; text = Lang.Of(text);
         var name = now == Phase.Open ? "Second seat open" : now == Phase.Opening ? "Second seat opening" : now == Phase.Closing ? "Second seat closing" : now == Phase.Failed ? "Second seat failed" : "Second seat closed";
         state.Text = Lang.Of(name) + (text == "" ? "" : now == Phase.Open ? " " + text : ": " + text); icon.Text = state.Text.Length < 64 ? state.Text : state.Text.Substring(0, 62) + "…";
-        act.Text = Lang.Of(now == Phase.Open ? "Close the second seat" : now == Phase.Opening ? "Cancel" : now == Phase.Failed ? "Try again" : "Open the second seat"); act.Enabled = now != Phase.Closing;
+        act.Text = Lang.Of(now == Phase.Open ? "Close the second seat" : now == Phase.Opening ? "Cancel" : now == Phase.Failed ? "Try again" : "Open the second seat"); act.Enabled = now != Phase.Closing; setup.Enabled = now == Phase.Closed || now == Phase.Failed;
         blink.Enabled = now == Phase.Opening || now == Phase.Closing; lit = true; Draw();
         if (fell) icon.ShowBalloonTip(15000, "Second seat", text, ToolTipIcon.Warning);
     }

@@ -27,9 +27,10 @@ flowchart LR
     KM[Keyboard, mouse]
     MON[Monitor]
     EAR[Headphones]
+    MIC[Microphone]
   end
   subgraph YOU[Your session]
-    LINK["<b>Seat.exe link</b><br/>reads the mouse and keyboard"]
+    LINK["<b>Seat.exe link</b><br/>reads the mouse, keyboard and microphone"]
     SHOW["<b>seatview show</b><br/>full-screen window"]
     SPEAK["<b>seatview speak</b>"]
   end
@@ -39,6 +40,7 @@ flowchart LR
     HEAR["<b>seatview hear</b><br/>WASAPI loopback"]
   end
   KM --> LINK -- "RDP input" --> DESK
+  MIC --> LINK -- "RDP audio input" --> DESK
   DESK --> SEND -- "shared GPU texture" --> SHOW --> MON
   DESK --> HEAR -- "named pipe, 10 ms chunks" --> SPEAK --> EAR
 ```
@@ -49,6 +51,7 @@ flowchart LR
 | Input | The seat's mouse and keyboard get Windows' own empty driver, `umpass.inf`. We read their HID reports and send them as RDP input. USB and Bluetooth look the same here | Your session never sees them. Not flagged as injected, relative mouse works, so the camera turns normally |
 | Picture | Desktop Duplication inside, a shared keyed-mutex texture, a borderless window outside | The frame never leaves the graphics card |
 | Sound | WASAPI loopback inside, a named pipe, WASAPI outside | About 40 ms instead of about 300 ms through RDP |
+| Microphone | WASAPI outside, the RDP audio input channel | Windows itself makes the recording device in the seat, so no driver. Open only while a program there records |
 
 A small Windows service opens and closes the seat, restarts whatever falls over and puts everything back.
 A tray icon opens and closes it, in English and 15 other languages; [one more](src/lang) is one text file. *Quit the program* there starts the service afresh, *Second seat* in the Start menu brings the icon back.
@@ -68,7 +71,7 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 
 - Two WoW Forever clients on the one 3080 Ti for 2 h 20 min, second seat at 2560×1440: median 87 fps, 5% low 59, no disconnects.
 - Factorio on the second seat: an hour, median 101 fps.
-- Input: median 0.4 ms from our sender to the program in the seat. Sound: 38 ms from one output to the other.
+- Input: median 0.4 ms from our sender to the program in the seat. Sound: 38 ms from one output to the other. Microphone: 18 ms later in the seat than in the first session, and the same sound.
 - The Snipping Tool works in the first seat and does not dim the second one.
 - Your own app that opened under the second person's picture comes to the screen with your mouse as soon as you switch to it. Programs run as administrator stay
   where they are: Windows does not let us move them.
@@ -76,6 +79,7 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 ## Limits
 
 - **Two seats, not more.** Windows allows one active child session.
+- **One monitor for the second seat.** Windows gives a child session a single screen, [here is where](FINDINGS.md#picture).
 - The seat lives inside your session: sign out and it closes.
 - **Windows build matters.** Signing in a *different* user was refused on 26300.9457 and works on 26300.9974. We tested Windows 11 Pro and Home (26300.10251).
 - The second account needs a password.
@@ -83,7 +87,7 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 - Bluetooth is experimental: it works with a virtual Bluetooth mouse and keyboard in a test machine, we have not tried real ones. A cable or their own USB receiver is the safe choice.
 - A mouse that shares a USB receiver with yours does not work. Two identical keyboards or mice are told apart by their USB port: after moving the second person's one to another port, press *Find* again.
 - A precision touchpad on the second person's keyboard does not move their cursor.
-- Only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
+- Of the input devices only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
 - Not tested: Win+L, sleep. Other people's hardware: one report so far, [everything works](https://github.com/cziberpv/second-seat/pull/1).
 - The binaries are not signed, so Windows warns about an unknown publisher. Defender's machine learning sometimes takes them for a trojan: a small unsigned
   program that runs as SYSTEM and moves keyboards between drivers does look like one. On 31 December it began to quarantine the 0.1.3
@@ -93,11 +97,11 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 ## Trying it
 
 1. Download `SecondSeatSetup.exe` from [Releases](https://github.com/cziberpv/second-seat/releases) and run it.
-2. Choose the monitor and the sound output of the second person. Press *Find* and move their mouse, then press a key on their keyboard.
+2. Choose the monitor, the sound output and, if they need one, the microphone of the second person. Press *Find* and move their mouse, then press a key on their keyboard.
 3. Choose their Windows account, or type a name and a password for a new one.
 4. Press *Install*, then *Open* in the tray icon.
 
-![The setup window: monitor, sound, mouse, keyboard and Windows account of the second person](media/setup.png)
+![The setup window: monitor, sound, microphone, mouse, keyboard and Windows account of the second person](media/setup.png)
 
 Settings > Apps changes the choice or uninstalls.
 

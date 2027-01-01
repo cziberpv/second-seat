@@ -21,7 +21,7 @@ Windows while the seat is open. Tell them that, and settle these with them, beca
 
 - **Which keyboard and mouse belong to the second seat.** Do not guess from the device list: many mice also show up as keyboards.
   List the devices, ask the person to unplug one, list again.
-- **Which monitor and which sound output** belong to it. The monitor should be plugged into the graphics card that will run the
+- **Which monitor, which sound output and, if they want one, which microphone** belong to it. The monitor should be plugged into the graphics card that will run the
   seat's games: Settings > System > Display > Advanced display names the card of each monitor.
 - **Which Windows account** the second person uses. It must be a local account, not the current one, with a non-empty password.
 - Do they play games with a kernel anti-cheat? Not tested here, the risk is theirs.
@@ -88,6 +88,7 @@ The person can run `SecondSeatSetup.exe` and choose everything in its window. To
 | `size`, `scale` | The seat's resolution and desktop scale in percent | The recommended values in Settings > Display with that monitor selected, or ask |
 | `devices` | `vid:pid` of the seat's keyboard and mouse, each must match exactly one connected device. For one of two identical devices add `@` and the last part of its USB `InstanceId`: `046D:C534@5&1A2B3C&0&3`. On Bluetooth: `bluetooth:` and the 12 digits of the address | `Get-PnpDevice -Class Mouse,Keyboard -PresentOnly`, `VID_` and `PID_` in `InstanceId`. The address: `Get-PnpDevice -Class Bluetooth`, after `DEV_` |
 | `sound` | A unique part of the output's name. Empty: the default output of the PC | `Get-PnpDevice -Class AudioEndpoint -PresentOnly`. If two outputs have the same name, rename one in Settings > Sound |
+| `mic` | Optional: a unique part of the microphone's name. Empty or absent: no microphone in the seat | The same list, the entries with `{0.0.1.` in `InstanceId` |
 | `tune` | Leave `gfx=1 ack=1`. Other values crashed things, see FINDINGS | |
 | `hold`, `games` | Optional: while one of `games` runs in the seat, the file `hold` exists. For pausing background GPU jobs | |
 
@@ -156,6 +157,7 @@ Stuck, or fixed something others will hit too? Open an issue or a pull request a
 | `SeatInput.cs` | HID reports to RDP input |
 | `seatview.cpp` | `send` and `show`: the picture. `apart` and `back`: the monitor layout |
 | `seatsound.cpp` | `hear` and `speak`: the sound |
+| `seatmic.cpp` | Inside the link process: records the chosen microphone for the RDP audio input channel |
 | `Session.cs` | Starting processes in other sessions, child session calls |
 | `SeatDoor.cs`, `SeatTray.cs`, `SeatPause.cs` | The pipe between the service and the tray, the tray icon, the `hold` file |
 | `SeatSetup.cs` | The setup: the window, `/quiet`, `/remove` |

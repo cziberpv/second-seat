@@ -75,12 +75,19 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
 - After 36 minutes of play TermService crashed in `RDPSERVERBASE.dll`, `CacNx::ProgressiveEntropyEncodeTile+0x13b`. Offering only
   RDPGFX versions 8/8.1 with the THINCLIENT flag makes the server use a different encoder. No crash since.
 - A session survives a TermService crash. Start the service, connect again, and the game is still running.
+- **A child session gets one screen.** `CConnectionEx::Accept` in `termsrv.dll` (26300) sets the monitor limit to 1 for a child session and never asks the
+  `MaxMonitors` policy. Ask for two monitors and you get one wide screen. With that 1 changed to 4 in the memory of a test VM's TermService the same session
+  had two real displays, and Desktop Duplication captured both. So the rest of Windows is ready for it. We do not patch `termsrv`, and know no other way yet.
 
 ## Sound
 
 - RDP sound comes in 186 ms chunks. With enough buffer not to stutter, that is about 300 ms.
 - WASAPI loopback of the "Remote Audio" device *inside* the child session gives clean 10 ms chunks. The RDP sound channel must
   stay open, with a client that throws the data away, or the device does not exist.
+- A microphone needs no driver. With the RDP audio input channel (`AUDIO_INPUT`) Windows makes a "Remote Audio" recording device in the child
+  session and opens the channel only while a program records. Our speech came out identical on both sides, 18 ms later in the seat, without a gap in 15 s.
+- FreeRDP's Windows source for that channel always records the *default* microphone, whatever device name it is given. A source of your own needs no patch:
+  `freerdp_register_addin_provider`.
 
 ## Two people, one desktop layout
 

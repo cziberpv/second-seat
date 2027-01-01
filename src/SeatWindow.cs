@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -41,7 +42,8 @@ class SeatWindow : Window
         { Kind.Keyboard, "M 4,6 H 20 A 2,2 0 0 1 22,8 V 16 A 2,2 0 0 1 20,18 H 4 A 2,2 0 0 1 2,16 V 8 A 2,2 0 0 1 4,6 Z M 6,10 H 6.01 M 10,10 H 10.01 M 14,10 H 14.01 M 18,10 H 18.01 M 8,14 H 16" },
         { Kind.Sound, "M 4,15 V 12 A 8,8 0 0 1 20,12 V 15 M 4,14 H 5 A 2,2 0 0 1 7,16 V 19 A 2,2 0 0 1 5,21 H 4 A 2,2 0 0 1 2,19 V 16 A 2,2 0 0 1 4,14 Z M 19,14 H 20 A 2,2 0 0 1 22,16 V 19 A 2,2 0 0 1 20,21 H 19 A 2,2 0 0 1 17,19 V 16 A 2,2 0 0 1 19,14 Z" },
         { Kind.Microphone, "M 12,2 A 3,3 0 0 1 15,5 V 11 A 3,3 0 0 1 9,11 V 5 A 3,3 0 0 1 12,2 Z M 5,11 A 7,7 0 0 0 19,11 M 12,18 V 22 M 8,22 H 16" } };
-    const string Person = "M 12,3 A 4.5,4.5 0 0 1 12,12 A 4.5,4.5 0 0 1 12,3 Z M 3.5,21 A 8.5,6.5 0 0 1 20.5,21", Star = "M 12,2 L 15,8.6 L 22,9.4 L 16.8,14.2 L 18.2,21.2 L 12,17.7 L 5.8,21.2 L 7.2,14.2 L 2,9.4 L 9,8.6 Z", PlaySign = "F0 M 12,0.5 A 11.5,11.5 0 1 1 11.99,0.5 Z M 9,6.5 L 18,12 L 9,17.5 Z";
+    const string Person = "M 12,3 A 4.5,4.5 0 0 1 12,12 A 4.5,4.5 0 0 1 12,3 Z M 3.5,21 A 8.5,6.5 0 0 1 20.5,21", Star = "M 12,2 L 15,8.6 L 22,9.4 L 16.8,14.2 L 18.2,21.2 L 12,17.7 L 5.8,21.2 L 7.2,14.2 L 2,9.4 L 9,8.6 Z", PlaySign = "F0 M 12,0.5 A 11.5,11.5 0 1 1 11.99,0.5 Z M 9,6.5 L 18,12 L 9,17.5 Z",
+        Globe = "M 12,2 A 10,10 0 1 1 11.99,2 Z M 2,12 H 22 M 12,2 A 15,15 0 0 1 12,22 A 15,15 0 0 1 12,2 Z";
 
     class Card : Border
     {
@@ -59,16 +61,16 @@ class SeatWindow : Window
     List<Thing> things = new List<Thing>(); readonly Dictionary<Thing, Border> cards = new Dictionary<Thing, Border>(); readonly Dictionary<Thing, Border> levels = new Dictionary<Thing, Border>(); readonly Dictionary<Thing, DateTime> seen = new Dictionary<Thing, DateTime>();
     readonly Dictionary<IntPtr, string> owners = new Dictionary<IntPtr, string>(); readonly Dictionary<Kind, Lane[]> lanes = new Dictionary<Kind, Lane[]>(); readonly Dictionary<Kind, Action> open = new Dictionary<Kind, Action>(); readonly List<Window> numbers = new List<Window>();
     readonly Canvas above = new Canvas { IsHitTestVisible = false }; readonly TextBlock said = new TextBlock { Name = "said", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) }, about = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontSize = 12.5, MinHeight = 34, Margin = new Thickness(9, 2, 9, 8) };
-    readonly ComboBox user = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly PasswordBox password = new PasswordBox { Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly TextBlock kept = new TextBlock { Text = "●●●●●●●●", FontSize = 11, Foreground = Dim, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 0, 0) }; readonly Button go = new Button(); readonly FrameworkElement page;
+    readonly ComboBox user = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly PasswordBox password = new PasswordBox { Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly TextBlock kept = new TextBlock { Text = "●●●●●●●●", FontSize = 11, Foreground = Dim, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 0, 0) }; readonly Button go = new Button(), language = new Button(); readonly FrameworkElement page; readonly List<Action> words = new List<Action>(); string news = "", deed = Setup.Installed ? "Save" : "Install";
     readonly Dictionary<string, object> settings = Setup.Current; readonly SecurityIdentifier owner = Account.AtTheScreen(); readonly DispatcherTimer plugged = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
     Thing held; Point from, grip; FrameworkElement ghost; bool over, done;
 
     public SeatWindow()
     {
         Title = "Second seat"; Width = 900; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.CanMinimize; WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = Colour("#f6f7f9"); FontFamily = new FontFamily("Segoe UI"); FontSize = 14; Foreground = Ink; UseLayoutRounding = true;
-        var all = new StackPanel(); var head = Two(); head.Children.Add(Head("You", 0)); head.Children.Add(Head("Second seat", 1)); DockPanel.SetDock(head, Dock.Top);
+        var all = new StackPanel(); var head = Two(); head.Children.Add(Head("You", 0)); head.Children.Add(Head("Second seat", 1)); DockPanel.SetDock(head, Dock.Top); var top = Tongue(); DockPanel.SetDock(top, Dock.Top);
         foreach (Kind k in Enum.GetValues(typeof(Kind))) all.Children.Add(Devices(k)); all.Children.Add(Who());
-        var roll = new ScrollViewer { Content = all, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SystemParameters.WorkArea.Height - 174 }; roll.ScrollChanged += (s, e) => head.Margin = new Thickness(0, 0, roll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? SystemParameters.VerticalScrollBarWidth : 0, 0); var foot = Foot(); DockPanel.SetDock(foot, Dock.Bottom); var dock = new DockPanel { Margin = new Thickness(16, 14, 16, 14) }; dock.Children.Add(foot); dock.Children.Add(head); dock.Children.Add(roll); page = dock;
+        var roll = new ScrollViewer { Content = all, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SystemParameters.WorkArea.Height - 207 }; roll.ScrollChanged += (s, e) => head.Margin = new Thickness(0, 0, roll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? SystemParameters.VerticalScrollBarWidth : 0, 0); var foot = Foot(); DockPanel.SetDock(foot, Dock.Bottom); var dock = new DockPanel { Margin = new Thickness(16, 14, 16, 14) }; dock.Children.Add(foot); dock.Children.Add(top); dock.Children.Add(head); dock.Children.Add(roll); page = dock;
         var root = new Grid(); root.Children.Add(page); root.Children.Add(above); Content = root;
 
         Scan(); Chosen.Mark(things, settings); Draw(); foreach (var name in Account.Others(owner)) user.Items.Add(name); user.Text = Was("user") ?? (user.Items.Count == 1 ? (string)user.Items[0] : ""); Explain(); if (things.Count(t => t.Kind == Kind.Monitor) < 2) Say("No second monitor found. Plug it in and switch it on.", true);
@@ -90,17 +92,29 @@ class SeatWindow : Window
 
     static Grid Two() { var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition()); return g; }
 
-    static FrameworkElement Head(string name, int side)
+    TextBlock Word(string english) { var t = new TextBlock { VerticalAlignment = VerticalAlignment.Center }; words.Add(() => t.Text = Lang.Of(english)); t.Text = Lang.Of(english); return t; }
+
+    FrameworkElement Tongue()
     {
-        var b = new Border { Background = Strong[side], CornerRadius = new CornerRadius(8, 8, 0, 0), Padding = new Thickness(14, 9, 14, 10), Margin = new Thickness(side * 6, 0, (1 - side) * 6, 0), Child = new TextBlock { Text = Lang.Of(name), FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White } };
+        const string Look = "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'><Border x:Name='b' Background='Transparent' CornerRadius='6' Padding='9,4,9,5'><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#e6e9ee'/></Trigger></ControlTemplate.Triggers></ControlTemplate>"; var name = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 7, 1) }; var line = new StackPanel { Orientation = Orientation.Horizontal }; line.Children.Add(Picture(Globe, Colour("#4b5563"), 18)); line.Children.Add(name); line.Children.Add(new TextBlock { Text = "▾", Foreground = Dim });
+        var menu = new ContextMenu { PlacementTarget = language, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom }; foreach (var c in Lang.Available) { var one = c; var item = new MenuItem { Header = Lang.Name(c), Tag = c }; item.Click += (s, e) => Speak(one); menu.Items.Add(item); }
+        Action show = () => { name.Text = Lang.Name(Lang.Now); AutomationProperties.SetName(language, Lang.Of("Language")); foreach (MenuItem i in menu.Items) i.IsChecked = ((CultureInfo)i.Tag).Name == Lang.Now.Name; }; words.Add(show); show();
+        language.Template = (ControlTemplate)XamlReader.Parse(Look); language.Content = line; language.Cursor = Cursors.Hand; language.HorizontalAlignment = HorizontalAlignment.Right; language.Margin = new Thickness(0, -6, 0, 5); language.Click += (s, e) => menu.IsOpen = true; return language;
+    }
+
+    void Speak(CultureInfo chosen) { Lang.Remember(owner.Value, chosen); foreach (var w in words) w(); Explain(); Draw(); said.Text = Lang.Of(news); go.Content = Lang.Of(deed); }
+
+    FrameworkElement Head(string name, int side)
+    {
+        var b = new Border { Background = Strong[side], CornerRadius = new CornerRadius(8, 8, 0, 0), Padding = new Thickness(14, 9, 14, 10), Margin = new Thickness(side * 6, 0, (1 - side) * 6, 0), Child = Word(name) }; var text = (TextBlock)b.Child; text.FontSize = 17; text.FontWeight = FontWeights.SemiBold; text.Foreground = Brushes.White;
         Grid.SetColumn(b, side); return b;
     }
 
     static Path Picture(string shape, Brush colour, double size) { return new Path { Data = Geometry.Parse(shape), Stroke = colour, StrokeThickness = 1.9, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round, Width = 24, Height = 24, LayoutTransform = new ScaleTransform(size / 24, size / 24), VerticalAlignment = VerticalAlignment.Center }; }
 
-    static Border Panel(string picture, string name, Grid inside, out Action show)
+    Border Panel(string picture, string name, Grid inside, out Action show)
     {
-        var arrow = new TextBlock { Text = "▾", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(arrow, Dock.Right); var title = new DockPanel(); title.Children.Add(arrow); var icon = Picture(picture, Colour("#4b5563"), 20); icon.Margin = new Thickness(0, 0, 9, 0); title.Children.Add(icon); title.Children.Add(new TextBlock { Text = Lang.Of(name), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        var arrow = new TextBlock { Text = "▾", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(arrow, Dock.Right); var title = new DockPanel(); title.Children.Add(arrow); var icon = Picture(picture, Colour("#4b5563"), 20); icon.Margin = new Thickness(0, 0, 9, 0); title.Children.Add(icon); var text = Word(name); text.FontWeight = FontWeights.SemiBold; title.Children.Add(text);
         var top = new Border { Background = Colour("#f0f2f5"), CornerRadius = new CornerRadius(7, 7, 0, 0), Padding = new Thickness(12, 5, 12, 6), Child = title, Cursor = Cursors.Hand }; Action<bool> turn = on => { inside.Visibility = on ? Visibility.Visible : Visibility.Collapsed; arrow.Text = on ? "▾" : "▸"; }; top.MouseLeftButtonUp += (s, e) => turn(inside.Visibility != Visibility.Visible); show = () => turn(true);
         var rule = new Border { Width = 1, Background = Edge, HorizontalAlignment = HorizontalAlignment.Left }; Grid.SetColumn(rule, 1); inside.Children.Add(rule); var all = new StackPanel(); all.Children.Add(top); all.Children.Add(inside);
         return new Border { Background = Brushes.White, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 8, 0, 0), Child = all };
@@ -120,15 +134,15 @@ class SeatWindow : Window
     FrameworkElement Who()
     {
         var two = Two(); var me = new Border { Child = new TextBlock { Text = ((NTAccount)owner.Translate(typeof(NTAccount))).Value.Split('\\').Last(), FontWeight = FontWeights.SemiBold }, Background = Soft[0], BorderBrush = Strong[0], BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(6), Padding = new Thickness(11, 6, 11, 7), Margin = new Thickness(11, 10, 11, 10), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        var line = new WrapPanel { Margin = new Thickness(9, 9, 0, 5) }; line.Children.Add(user); line.Children.Add(new TextBlock { Text = Lang.Of("Password"), Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 8, 0) }); var field = new Grid(); field.Children.Add(password); field.Children.Add(kept); line.Children.Add(field); var right = new StackPanel(); right.Children.Add(line); right.Children.Add(about); Grid.SetColumn(right, 1); two.Children.Add(me); two.Children.Add(right);
+        var line = new WrapPanel { Margin = new Thickness(9, 9, 0, 5) }; line.Children.Add(user); var secret = Word("Password"); secret.Foreground = Dim; secret.Margin = new Thickness(14, 0, 8, 0); line.Children.Add(secret); var field = new Grid(); field.Children.Add(password); field.Children.Add(kept); line.Children.Add(field); var right = new StackPanel(); right.Children.Add(line); right.Children.Add(about); Grid.SetColumn(right, 1); two.Children.Add(me); two.Children.Add(right);
         Action show; return Panel(Person, "Windows account", two, out show);
     }
 
     FrameworkElement Foot()
     {
         const string Look = "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'><Border x:Name='b' Background='#2563eb' CornerRadius='6' Padding='26,8,26,9'><ContentPresenter HorizontalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#1d4fd0'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Background' Value='#1a43ae'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Background' Value='#9aa5b4'/></Trigger></ControlTemplate.Triggers></ControlTemplate>";
-        go.Template = (ControlTemplate)XamlReader.Parse(Look); go.Foreground = Brushes.White; go.FontWeight = FontWeights.SemiBold; go.Content = Lang.Of(Setup.Installed ? "Save" : "Install"); go.Click += async (s, e) => { if (done) Close(); else await Save(); };
-        var link = new Hyperlink(new Run(Lang.Of("What exactly changes"))) { Foreground = Dim }; link.Click += (s, e) => System.Diagnostics.Process.Start("explorer.exe", "https://github.com/cziberpv/second-seat#what-it-changes-in-windows"); var more = new TextBlock(link) { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
+        go.Template = (ControlTemplate)XamlReader.Parse(Look); go.Foreground = Brushes.White; go.FontWeight = FontWeights.SemiBold; go.Content = Lang.Of(deed); go.Click += async (s, e) => { if (done) Close(); else await Save(); };
+        var run = new Run(); Action say = () => run.Text = Lang.Of("What exactly changes"); words.Add(say); say(); var link = new Hyperlink(run) { Foreground = Dim }; link.Click += (s, e) => System.Diagnostics.Process.Start("explorer.exe", "https://github.com/cziberpv/second-seat#what-it-changes-in-windows"); var more = new TextBlock(link) { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
         var foot = new DockPanel { Margin = new Thickness(0, 13, 0, 0) }; DockPanel.SetDock(go, Dock.Right); DockPanel.SetDock(more, Dock.Right); foot.Children.Add(go); foot.Children.Add(more); foot.Children.Add(said); return foot;
     }
 
@@ -141,9 +155,9 @@ class SeatWindow : Window
         about.Text = Lang.Of(name == "" ? "Pick a local account, or type a new name and password to create one." : !exists ? "There is no account called " + name + " yet. It will be created with the password you type." : Remembered ? "" : "Type the password " + name + " signs in with.");
     }
 
-    void Say(string text, bool bad) { said.Text = Lang.Of(text); said.Foreground = bad ? Wrong : Ink; }
+    void Say(string text, bool bad) { news = text; said.Text = Lang.Of(text); said.Foreground = bad ? Wrong : Ink; }
 
-    void Changed() { if (done) { done = false; go.Content = Lang.Of("Save"); } Say("", false); }
+    void Changed() { if (done) { done = false; go.Content = Lang.Of(deed = "Save"); } Say("", false); }
 
     void Draw()
     {
@@ -224,7 +238,7 @@ class SeatWindow : Window
     void Press(KeyEventArgs e)
     {
         if (e.Key == Key.Escape) LetGo(false); if (e.Key == Key.Tab || e.Key == Key.System || password.IsKeyboardFocusWithin || user.IsKeyboardFocusWithin) return; var card = cards.FirstOrDefault(c => c.Value.IsKeyboardFocused);
-        if (e.Key == Key.Enter && go.IsKeyboardFocused) return; e.Handled = true; if (card.Key == null) return; if (e.Key == Key.Enter) Click(card.Key); if (e.Key != Key.Left && e.Key != Key.Right) return; Move(card.Key, e.Key == Key.Right); cards[card.Key].Focus();
+        if (e.Key == Key.Enter && (go.IsKeyboardFocused || language.IsKeyboardFocused)) return; e.Handled = true; if (card.Key == null) return; if (e.Key == Key.Enter) Click(card.Key); if (e.Key != Key.Left && e.Key != Key.Right) return; Move(card.Key, e.Key == Key.Right); cards[card.Key].Focus();
     }
 
     void Hear()
@@ -275,7 +289,7 @@ class SeatWindow : Window
     async Task Save()
     {
         if (!Complete()) return; Chosen.Write(things, settings); settings["user"] = user.Text.Trim(); var secret = password.Password; page.IsEnabled = false; if (!Setup.Changing) Say("Installing…", false);
-        try { await Task.Run(() => Setup.Change(settings, secret)); if (Setup.Changing) { Close(); return; } done = true; go.Content = Lang.Of("Close"); Say("Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat.", false); }
+        try { await Task.Run(() => Setup.Change(settings, secret)); if (Setup.Changing) { Close(); return; } done = true; go.Content = Lang.Of(deed = "Close"); Say("Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat.", false); }
         catch (Exception e) { System.IO.File.AppendAllText(Setup.Log, "FAILED " + e); Say(e.Message, true); }
         page.IsEnabled = true;
     }

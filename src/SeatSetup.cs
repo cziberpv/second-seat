@@ -209,7 +209,7 @@ static class Setup
     {
         var owner = Account.AtTheScreen(); Quiet(); if (Installed) Run("sc.exe", "delete Seat");
         bool ours; using (var k = Registry.LocalMachine.OpenSubKey(Dumps)) ours = k != null && (string)k.GetValue("DumpFolder") == Crash; if (ours) Registry.LocalMachine.DeleteSubKey(Dumps);
-        using (var k = Registry.Users.OpenSubKey(owner.Value + Autostart, true)) if (k != null) k.DeleteValue("Seat", false); Shortcut.Remove(owner); Registry.LocalMachine.DeleteSubKey(Programs, false); StepOut();
+        using (var k = Registry.Users.OpenSubKey(owner.Value + Autostart, true)) if (k != null) k.DeleteValue("Seat", false); Registry.Users.DeleteSubKey(owner.Value + Lang.Saved, false); Shortcut.Remove(owner); Registry.LocalMachine.DeleteSubKey(Programs, false); StepOut();
         foreach (var folder in new[] { Bin, Files.Data }) if (Directory.Exists(folder)) Patiently(() => Directory.Delete(folder, true));
     }
 
@@ -231,7 +231,7 @@ static class Setup
         {
             Application.EnableVisualStyles();
             if (args.Contains("/list")) { File.WriteAllLines(Log, Hardware.Listed()); return 0; }
-            if (!quiet) Lang.Initialize();
+            if (!quiet) Lang.Recall(Account.AtTheScreen().Value);
             if (!quiet && !remove) { new System.Windows.Application().Run(new SeatWindow()); return 0; }
             if (remove)
             {

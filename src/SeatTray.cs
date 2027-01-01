@@ -7,6 +7,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -17,7 +18,7 @@ class SeatTray : ApplicationContext
 
     readonly NotifyIcon icon = new NotifyIcon { Visible = true }; readonly Control ui = new Control();
     readonly ToolStripMenuItem state = new ToolStripMenuItem { Enabled = false }, act = new ToolStripMenuItem(), setup = new ToolStripMenuItem();
-    readonly ToolStripMenuItem language = new ToolStripMenuItem(), windows = new ToolStripMenuItem { Tag = "" }, quit = new ToolStripMenuItem();
+    readonly ToolStripMenuItem quit = new ToolStripMenuItem();
     string detail = "";
     readonly System.Windows.Forms.Timer blink = new System.Windows.Forms.Timer { Interval = 450 };
     Phase phase = Phase.Closed; bool lit = true, known; volatile StreamWriter service; readonly SeatPause pause;
@@ -25,9 +26,8 @@ class SeatTray : ApplicationContext
     SeatTray(WaitHandle greet)
     {
         ui.CreateControl(); var handle = ui.Handle;
-        icon.ContextMenuStrip = new ContextMenuStrip(); icon.ContextMenuStrip.Items.AddRange(new ToolStripItem[] { state, new ToolStripSeparator(), act, setup, language, new ToolStripSeparator(), quit });
-        quit.Click += (s, e) => Exit();
-        LanguageMenu();
+        icon.ContextMenuStrip = new ContextMenuStrip { ImageScalingSize = SystemInformation.SmallIconSize }; icon.ContextMenuStrip.Items.AddRange(new ToolStripItem[] { state, new ToolStripSeparator(), act, setup, new ToolStripSeparator(), quit }); icon.ContextMenuStrip.Opening += (s, e) => Words();
+        quit.Click += (s, e) => Exit(); setup.Image = Sign("\uE713"); quit.Image = Sign("\uE7E8");
         icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) typeof(NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(icon, null); };
         act.Click += (s, e) => Ask(phase == Phase.Closed || phase == Phase.Failed ? "open" : "close");
         setup.Click += (s, e) => { try { Process.Start(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Setup.exe")); } catch (Win32Exception) { } };
@@ -36,36 +36,11 @@ class SeatTray : ApplicationContext
         ThreadPool.RegisterWaitForSingleObject(greet, (s, late) => ui.BeginInvoke((Action)(() => icon.ShowBalloonTip(10000, "Second seat", Lang.Of("The icon is next to the clock, look under ^ too."), ToolTipIcon.Info))), null, Timeout.Infinite, false);
     }
 
-    void LanguageMenu()
+    static Image Sign(string symbol)
     {
-        windows.Click += ChooseLanguage;
-        language.DropDownItems.Add(windows);
-        language.DropDownItems.Add(new ToolStripSeparator());
-        foreach (var culture in Lang.Available)
-            language.DropDownItems.Add(new ToolStripMenuItem(culture.NativeName, null, ChooseLanguage) { Tag = culture.Name });
-        MenuText();
-    }
-
-    void ChooseLanguage(object sender, EventArgs e)
-    {
-        var code = (string)((ToolStripMenuItem)sender).Tag;
-        if (!Lang.Select(code, true))
-        {
-            MessageBox.Show(Lang.Of("Could not save the language preference."), "Second seat", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        MenuText();
-        StatusText();
-    }
-
-    void MenuText()
-    {
-        setup.Text = Lang.Of("Settings");
-        language.Text = Lang.Of("Language");
-        windows.Text = Lang.Of("Windows default");
-        quit.Text = Lang.Of("Quit the program");
-        foreach (ToolStripItem item in language.DropDownItems)
-            if (item is ToolStripMenuItem) ((ToolStripMenuItem)item).Checked = (string)item.Tag == Lang.Selected;
+        var size = SystemInformation.SmallIconSize.Width; var picture = new Bitmap(size, size);
+        using (var g = Graphics.FromImage(picture)) using (var font = new Font("Segoe MDL2 Assets", size, GraphicsUnit.Pixel)) { g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias; g.DrawString(symbol, font, Brushes.Black, 0, 0, StringFormat.GenericTypographic); }
+        return picture;
     }
 
     // The service starts afresh and gives back whatever it still holds, so quitting and a new start also cure a stuck seat.
@@ -98,20 +73,19 @@ class SeatTray : ApplicationContext
     void Show(Phase now, string text)
     {
         var fell = now == Phase.Failed && phase != Phase.Failed && known; phase = now; detail = text;
-        StatusText();
+        Words();
         act.Enabled = now != Phase.Closing; setup.Enabled = now == Phase.Closed || now == Phase.Failed;
         blink.Enabled = now == Phase.Opening || now == Phase.Closing; lit = true; Draw();
         if (fell) icon.ShowBalloonTip(15000, "Second seat", Lang.Of(detail), ToolTipIcon.Warning);
     }
 
-    // Keep service text in English. A language change repaints the existing
-    // state without a new notification, a restart or any command to the seat.
-    void StatusText()
+    // Another process chooses the language, the settings window.
+    void Words()
     {
-        var now = phase; var text = Lang.Of(detail);
+        Lang.Recall(WindowsIdentity.GetCurrent().User.Value); setup.Text = Lang.Of("Settings"); quit.Text = Lang.Of("Quit the program"); var now = phase; var text = Lang.Of(detail);
         var name = now == Phase.Open ? "Second seat open" : now == Phase.Opening ? "Second seat opening" : now == Phase.Closing ? "Second seat closing" : now == Phase.Failed ? "Second seat failed" : "Second seat closed";
         state.Text = Lang.Of(name) + (text == "" ? "" : now == Phase.Open ? " " + text : ": " + text); icon.Text = state.Text.Length < 64 ? state.Text : state.Text.Substring(0, 62) + "…";
-        act.Text = Lang.Of(now == Phase.Open ? "Close the second seat" : now == Phase.Opening ? "Cancel" : now == Phase.Failed ? "Try again" : "Open the second seat");
+        act.Text = Lang.Of(now == Phase.Open ? "Close the second seat" : now == Phase.Opening ? "Cancel" : now == Phase.Failed ? "Try again" : "Open the second seat"); act.Image = Sign(now == Phase.Open ? "\uE71A" : now == Phase.Opening ? "\uE711" : now == Phase.Failed ? "\uE72C" : "\uE768");
     }
 
     void Draw()
@@ -140,7 +114,6 @@ class SeatTray : ApplicationContext
         using (var greet = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SeatTrayGreet")) using (new Mutex(true, @"Local\SeatTray", out first))
         {
             if (asked) greet.Set(); if (!first) return;
-            Lang.Initialize();
             SetProcessDpiAwarenessContext((IntPtr)(-4)); Application.EnableVisualStyles(); Application.Run(new SeatTray(greet));
         }
     }

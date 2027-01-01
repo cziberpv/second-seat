@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.ServiceProcess;
 using System.Threading;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 // Steam says "I am running" with one object name and one number for the whole PC, so the second Steam closes the first or takes its commands.
 // The name becomes a link through \??, the only folder of names that depends on who asks. The number is wiped while two people are signed in: without it Steam asks nobody to leave.
+// The Steam service refuses to start without the number and leaves with the process it names, so we start that service ourselves and give it our own number for a moment.
 class SeatNames
 {
     [StructLayout(LayoutKind.Sequential)] struct Text { public ushort Length, Room; public IntPtr Chars; }
@@ -18,8 +21,9 @@ class SeatNames
 
     class Watched { public RegistryView view; public RegistryKey key; public readonly ManualResetEvent changed = new ManualResetEvent(false); }
 
-    const string Name = "Valve_SteamIPC_Class", Number = "SteamPID", OwnFolder = @"\??\SeatNames";
-    readonly Dictionary<uint, List<SafeFileHandle>> people = new Dictionary<uint, List<SafeFileHandle>>(); SafeFileHandle shared; bool waiting;
+    const string Name = "Valve_SteamIPC_Class", Pid = "SteamPID", OwnFolder = @"\??\SeatNames";
+    readonly Dictionary<uint, List<SafeFileHandle>> people = new Dictionary<uint, List<SafeFileHandle>>(); SafeFileHandle shared; bool waiting, over; DateTime? running; DateTime retry; readonly int own = Process.GetCurrentProcess().Id;
+    readonly Watched[] steam = new[] { RegistryView.Registry64, RegistryView.Registry32 }.Select(v => new Watched { view = v }).ToArray();
 
     public SeatNames() { foreach (var session in Session.All()) SignedIn(session); new Thread(Watch) { IsBackground = true }.Start(); }
 
@@ -38,10 +42,9 @@ class SeatNames
 
     void Watch()
     {
-        var steam = new[] { RegistryView.Registry64, RegistryView.Registry32 }.Select(v => new Watched { view = v }).ToArray();
-        while (true)
+        while (!over)
         {
-            try { if (shared == null) Share(); foreach (var w in steam) Wipe(w); } catch (Exception e) { Files.Note("names: " + e.Message); Thread.Sleep(10000); }
+            try { if (shared == null) Share(); lock (steam) if (!over) Settle(); } catch (Exception e) { Files.Note("names: " + e.Message); Thread.Sleep(10000); }
             WaitHandle.WaitAny(steam.Select(w => w.changed).ToArray(), 1000);
         }
     }
@@ -53,14 +56,28 @@ class SeatNames
         if (status == 0) Files.Note("each desktop has its own " + Name); else { shared = null; if (!waiting) Files.Note(Name + " is taken: " + status.ToString("x8")); waiting = true; }
     }
 
-    void Wipe(Watched w)
+    public void Stop() { lock (steam) { over = true; try { foreach (var w in steam) Number(w, null); } catch (Exception e) { Files.Note("names: " + e.Message); } } }
+
+    void Settle()
+    {
+        bool two; lock (people) two = people.Count > 1; if (!two) { foreach (var w in steam) Number(w, null); return; }
+        var service = ServiceController.GetServices().FirstOrDefault(s => s.ServiceName == "Steam Client Service"); var now = DateTime.UtcNow;
+        var stopped = service != null && service.Status == ServiceControllerStatus.Stopped; running = service == null || stopped ? (DateTime?)null : running ?? now;
+        var reading = now - running < TimeSpan.FromSeconds(2); if (running != null && !reading) retry = now; var start = stopped && now >= retry; foreach (var w in steam) Number(w, start || reading ? own : 0);
+        if (start) { retry = now.AddSeconds(20); service.Start(); }
+    }
+
+    // null: one person, the number is Steam's own business again
+    void Number(Watched w, int? common)
     {
         const int LastSet = 4; var fresh = w.key == null;
         if (fresh) using (var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, w.view)) w.key = root.OpenSubKey(@"SOFTWARE\Valve\Steam", RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ReadKey | RegistryRights.SetValue);
         if (w.key == null) return;
         if (fresh || w.changed.WaitOne(0)) { w.changed.Reset(); if (RegNotifyChangeKeyValue(w.key.Handle, false, LastSet, w.changed.SafeWaitHandle, true) != 0) { w.key.Dispose(); w.key = null; return; } }
-        bool two; lock (people) two = people.Count > 1; if (two && !0.Equals(w.key.GetValue(Number, 0))) w.key.SetValue(Number, 0, RegistryValueKind.DWord);
+        var was = (int)w.key.GetValue(Pid, 0); var right = common ?? (was != 0 && was != own ? was : Alive()); if (right != was) w.key.SetValue(Pid, right, RegistryValueKind.DWord);
     }
+
+    int Alive() { lock (people) return Process.GetProcessesByName("steam").Where(p => people.ContainsKey((uint)p.SessionId)).Select(p => p.Id).FirstOrDefault(); }
 
     static int Link(string name, string target, string rights, out SafeFileHandle link)
     {

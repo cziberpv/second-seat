@@ -311,7 +311,7 @@ class SeatService : ServiceBase
         if (what.Reason == SessionChangeReason.SessionLogon) names.SignedIn((uint)what.SessionId); else if (what.Reason == SessionChangeReason.SessionLogoff) names.SignedOut((uint)what.SessionId);
     }
 
-    protected override void OnStop() { seat.Stop(); for (int i = 0; i < 12 && !work.Join(5000); i++) RequestAdditionalTime(10000); }
+    protected override void OnStop() { names.Stop(); seat.Stop(); for (int i = 0; i < 12 && !work.Join(5000); i++) RequestAdditionalTime(10000); }
 
     public static void Restart()
     {

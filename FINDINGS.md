@@ -134,6 +134,9 @@ There `SeatNames` leads to the object names of that person's session, so two ord
   Without it the client gets no event and does not hear `steam://` shortcuts. Somebody who starts Steam through "run as another user" is in that position.
 - A name that a running Steam holds cannot be replaced. The service makes the link when the PC starts, before anybody signs in, or waits until Steam is closed.
 - The links live as long as the service does. If it restarts, a running Steam does not notice.
+- The Steam service (`SteamService.exe`) reads `SteamPID` once, when it starts. No number, and it quits at once: the client says "The Steam Service on your machine requires some maintenance".
+  After that it only watches that the process with that number is alive. A client that closes stops it for both.
+  So while two people are signed in we start it ourselves, with our own number in `SteamPID` for about two seconds. During those two seconds a click on a Steam shortcut can still close the client it was meant for.
 
 Tried on Windows 11 Home with two clients at the sign-in window, from two folders and from one. Not tried there: two accounts and a game on each seat.
 

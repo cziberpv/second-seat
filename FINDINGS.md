@@ -91,6 +91,10 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
   session and opens the channel only while a program records. Our speech came out identical on both sides, 18 ms later in the seat, without a gap in 15 s.
 - FreeRDP's Windows source for that channel always records the *default* microphone, whatever device name it is given. A source of your own needs no patch:
   `freerdp_register_addin_provider`.
+- **The seat can see the real sound devices, and we do not use it.** Connect with `RemoteConsoleAudio` ("play on the remote computer") and the child session
+  lists every speaker and microphone of the PC and plays into any of them, with no relay at all. But the first person goes silent, recordings included, and
+  stays silent after the seat closes, until the Windows Audio service restarts. `AudioSrvPolicyManager.dll` (26300) keeps one "primary console audio session":
+  a new one mutes the old one when the licence allows a single session (`WinStationQueryEnforcementCore`), as every desktop Windows does.
 
 ## Two people, one desktop layout
 

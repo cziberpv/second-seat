@@ -165,6 +165,12 @@ Tried in test machines on Windows 11 Home and Pro with two clients at the sign-i
 - A gamepad belongs to nobody. With an Xbox One pad, XInput hears it in both seats, whatever is in front. GameInput and Windows.Gaming.Input hear it only in the window that got the focus last on the whole PC;
   what the switch does to them is not tested.
 
+## The second seat on a phone
+
+- [Sunshine](https://github.com/LizardByte/Sunshine), the portable build, started inside the seat streams that seat. Its mouse and keyboard arrive there and do not touch yours.
+  Seen with Sunshine 2026.914 and Moonlight 6.2 in a test machine on Windows 11 Home, with the seat on a virtual monitor and software encoding. The encoder of a graphics card, sound and gamepads are not tried.
+- Give it a port of its own if Sunshine also runs in your session.
+
 ## Roads we left
 
 - **Two real console sessions.** With a kernel debugger attached to a VM we got two live desktops by intervening in three places in

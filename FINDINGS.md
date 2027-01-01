@@ -138,7 +138,7 @@ There `SeatNames` leads to the object names of that person's session, so two ord
   After that it only watches that the process with that number is alive. A client that closes stops it for both.
   So while two people are signed in we start it ourselves, with our own number in `SteamPID` for about two seconds. During those two seconds a click on a Steam shortcut can still close the client it was meant for.
 
-Tried on Windows 11 Home with two clients at the sign-in window, from two folders and from one. Not tried there: two accounts and a game on each seat.
+Tried in test machines on Windows 11 Home and Pro with two clients at the sign-in window, and on our PC with two accounts and Factorio in both seats.
 
 ## One focus for the whole PC
 

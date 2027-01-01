@@ -1,0 +1,20 @@
+{
+  "user": "Player2",
+  "monitor": "ABC1234",
+  "size": "2560x1440",
+  "scale": 100,
+  "sound": "Headphones",
+  "devices": [],
+  "refreshRates": {},
+  "pauseDevices": [],
+  "shareInput": true,
+  "allowTakeover": true,
+  "appsOnly": false,
+  "startApps": [],
+  "stopComponents": [],
+  "reduceCpu": true,
+  "autoStart": false,
+  "pauseUserServices": false,
+  "userServices": [],
+  "tune": "gfx=1 ack=1"
+}

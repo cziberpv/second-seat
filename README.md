@@ -58,6 +58,10 @@ The tray icon opens and closes the second seat. Choose *Language* there to use E
 
 *Quit the program* in the tray restarts the service. *Second seat* in the Start menu brings the icon back.
 
+### Optional desktop build
+
+The [desktop edition](desktop/README.md) combines the controls and settings in one window and adds per-monitor refresh rates, shared input and app-only sessions. It has a [separate build](desktop/BUILD.md) and a sample preview. The release download above installs the default version. Run only one version at a time.
+
 ## What it changes in Windows
 
 | While the seat is open, restored on close (or at the next service start after a crash) | Stays until you uninstall |

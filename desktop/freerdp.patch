@@ -1,0 +1,152 @@
+--- a/channels/rdpsnd/client/winmm/rdpsnd_winmm.c
++++ b/channels/rdpsnd/client/winmm/rdpsnd_winmm.c
+@@ -48,6 +48,7 @@
+ typedef struct
+ {
+ 	rdpsndDevicePlugin device;
++	UINT target;
+ 
+ 	HWAVEOUT hWaveOut;
+ 	WAVEFORMATEX format;
+@@ -147,7 +148,7 @@
+ 		return FALSE;
+ 	}
+ 
+-	mmResult = waveOutOpen(&winmm->hWaveOut, WAVE_MAPPER, &winmm->format,
++	mmResult = waveOutOpen(&winmm->hWaveOut, winmm->target, &winmm->format,
+ 	                       (DWORD_PTR)winmm->threadId, 0, CALLBACK_THREAD);
+ 
+ 	if (mmResult != MMSYSERR_NOERROR)
+@@ -357,8 +358,22 @@
+ 
+ static void rdpsnd_winmm_parse_addin_args(rdpsndDevicePlugin* device, const ADDIN_ARGV* args)
+ {
+-	WINPR_UNUSED(device);
+-	WINPR_UNUSED(args);
++	rdpsndWinmmPlugin* winmm = (rdpsndWinmmPlugin*)device;
++	winmm->target = WAVE_MAPPER;
++
++	for (int i = 1; i < args->argc; i++)
++	{
++		if (strncmp(args->argv[i], "dev:", 4) != 0)
++			continue;
++
++		for (UINT id = 0; id < waveOutGetNumDevs(); id++)
++		{
++			WAVEOUTCAPSA caps = WINPR_C_ARRAY_INIT;
++			if ((waveOutGetDevCapsA(id, &caps, sizeof(caps)) == MMSYSERR_NOERROR) &&
++			    strstr(caps.szPname, &args->argv[i][4]))
++				winmm->target = id;
++		}
++	}
+ }
+ 
+ /**
+--- a/libfreerdp/core/childsession.c
++++ b/libfreerdp/core/childsession.c
+@@ -38,7 +38,8 @@
+ 	BOOL lastOpClosed;
+ 	RingBuffer readBuffer;
+ 	BOOL blocking;
+-	BYTE tmpReadBuffer[4096];
++	BYTE tmpReadBuffer[65536];
++	HANDLE writeEvent;
+ 
+ 	HANDLE readEvent;
+ } WINPR_BIO_NAMED;
+@@ -59,13 +60,19 @@
+ 	DWORD written = 0;
+ 
+ 	const UINT64 start = GetTickCount64();
+-	BOOL ret =
+-	    WriteFile(ptr->hFile, buf, WINPR_ASSERTING_INT_CAST(uint32_t, size), &written, nullptr);
++	/* The handle is overlapped and a read is always pending on it: without an event of its own a
++	 * write takes the completion of that read for its own. */
++	OVERLAPPED overlapped = WINPR_C_ARRAY_INIT;
++	overlapped.hEvent = ptr->writeEvent;
++	BOOL ret = WriteFile(ptr->hFile, buf, WINPR_ASSERTING_INT_CAST(uint32_t, size), nullptr,
++	                     &overlapped);
++	if (ret || (GetLastError() == ERROR_IO_PENDING))
++		ret = GetOverlappedResult(ptr->hFile, &overlapped, &written, TRUE);
+ 	// winpr_HexDump(TAG, WLOG_DEBUG, buf, size);
+ 
+ 	if (!ret)
+ 	{
+-		WLog_VRB(TAG, "error or deferred");
++		WLog_ERR(TAG, "write failed, error %" PRIu32, GetLastError());
+ 		return 0;
+ 	}
+ 
+@@ -126,6 +133,7 @@
+ 				ptr->lastOpClosed = TRUE;
+ 				return TRUE;
+ 			default:
++				WLog_ERR(TAG, "read failed, error %" PRIu32, error);
+ 				return FALSE;
+ 		}
+ 	}
+@@ -367,6 +375,12 @@
+ 		ptr->readEvent = nullptr;
+ 	}
+ 
++	if (ptr->writeEvent)
++	{
++		(void)CloseHandle(ptr->writeEvent);
++		ptr->writeEvent = nullptr;
++	}
++
+ 	ringbuffer_destroy(&ptr->readBuffer);
+ 	free(ptr);
+ }
+@@ -399,6 +413,10 @@
+ 		goto error;
+ 
+ 	ptr->readOverlapped.hEvent = ptr->readEvent;
++
++	ptr->writeEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
++	if (!ptr->writeEvent)
++		goto error;
+ 
+ 	BIO_set_data(bio, ptr);
+ 	BIO_set_flags(bio, BIO_FLAGS_SHOULD_RETRY);
+--- a/channels/drdynvc/client/drdynvc_main.h
++++ b/channels/drdynvc/client/drdynvc_main.h
+@@ -54,6 +54,8 @@
+ 	wHashTable* listeners;
+ 	wHashTable* channelsById;
+ 	wStreamPool* pool;
++	/* Keep large reassembly buffers out of the incoming packet queue. */
++	wStreamPool* reassembly;
+ } DVCMAN;
+ 
+ typedef struct
+--- a/channels/drdynvc/client/drdynvc_main.c
++++ b/channels/drdynvc/client/drdynvc_main.c
+@@ -393,6 +393,10 @@
+ 	if (!dvcman->pool)
+ 		goto fail;
+ 
++	dvcman->reassembly = StreamPool_New(TRUE, 1600);
++	if (!dvcman->reassembly)
++		goto fail;
++
+ 	dvcman->listeners = HashTable_New(TRUE);
+ 	if (!dvcman->listeners)
+ 		goto fail;
+@@ -725,6 +729,7 @@
+ 	ArrayList_Free(dvcman->plugin_names);
+ 	HashTable_Free(dvcman->listeners);
+ 
++	StreamPool_Free(dvcman->reassembly);
+ 	StreamPool_Free(dvcman->pool);
+ 	free(dvcman);
+ }
+@@ -1313,7 +1318,7 @@
+ 	if (channel->dvc_data)
+ 		Stream_Release(channel->dvc_data);
+ 
+-	channel->dvc_data = StreamPool_Take(channel->dvcman->pool, 1600);
++	channel->dvc_data = StreamPool_Take(channel->dvcman->reassembly, 1600);
+ 
+ 	if (!channel->dvc_data)
+ 	{

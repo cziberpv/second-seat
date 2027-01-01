@@ -1,0 +1,92 @@
+# What we found
+
+Notes from December 2026, Windows 11 Pro 26300, one home PC and a Hyper-V VM. Most of it is one or two runs, so treat it
+as leads, not as laws. Where something is a guess, it says so.
+
+## Child sessions
+
+- `WTSEnableChildSessions(TRUE)` plus a Remote Desktop client in "connect to child session" mode gives a second *active*
+  session on a desktop Windows. Remote Desktop does not have to be enabled, `termsrv.dll` stays as shipped.
+  [Microsoft's page](https://learn.microsoft.com/en-us/windows/win32/termserv/child-sessions) describes it; the feature is there since Windows 8.
+- Only one active child session per PC. It ends when the parent session signs out.
+- **It can belong to another user.** The documentation is silent about that. On 26300.9457 it was refused: the logon is
+  audited as successful, then the connection drops with `0x80070005` in the RdpCoreTS log (event 226). After KB5132061
+  (26300.9974) the same program with the same accounts got in. We do not know which component changed.
+- An empty password counts as no password: the `mstscax` control silently signs in the *current* user instead.
+- The parent has to make the call itself. SYSTEM in session 0 gets `0x800703F0`, SYSTEM inside the user's session gets
+  `0x80070005`. Our service therefore starts a small process in the user's session.
+- `WTSGetChildSessionId` also answers only inside the parent session, and `qwinsta` without administrator rights does not list the child.
+- A second sign-in of the *same* user runs that user's whole autostart again. Use a separate account.
+- After a dropped connection the session comes back locked. To enter a child session the user does not need to be in *Remote
+  Desktop Users*; to **unlock** it they do. Without the group the lock screen says "the user has not been granted the requested logon type".
+- Desktop scale can be set only by the client, before connecting.
+
+## FreeRDP as the client
+
+The `mstscax` control needs a window on your desktop, and minimizing it stops the picture. FreeRDP 3.35 can connect to a child session without any window:
+
+- `ConnectChildSession` on, `VmConnectMode` on, NLA on, `NegotiateSecurityLayer` off.
+- `ExtSecurity` must be **off**. Otherwise HYBRID_EX is negotiated and FreeRDP waits for an Early User Authorization result that a child session never sends.
+- After a reboot TermService is "running" a few seconds before it listens. Retry on `0x0002000c`.
+- `childsession.c` writes to an overlapped pipe without `OVERLAPPED` while a read is always pending on the same handle, so a
+  write can take the completion of that read for its own. Fixed in [`freerdp.patch`](freerdp.patch).
+
+## Input
+
+| Way in | "Injected" flag in a low-level hook | Median / 99% delay |
+|---|---|---|
+| `SendInput` inside the session | yes | 0.22 / 0.79 ms |
+| RDP input | **no** | 0.51 / 1.00 ms |
+
+- Relative mouse over RDP (`HasRelativeMouseEvent`) works in a child session. With ordinary RDP mouse events, which are
+  absolute, the camera in games spins.
+- To take a mouse away from the first session without a driver of your own, install Microsoft's inbox `winusb.inf` on that one
+  device and read its HID reports yourself. To give it back, remove the device and rescan.
+- Then key repeat is your job as well: the keyboard does not do it, the Windows driver you have just bypassed did.
+- We tried `usbipd-win` first. After about an hour the PC stopped with `0xD1` in `NETIO.SYS`, inside the filtering of its
+  loopback TCP stream. One crash, cause not established. WinUSB has no network in the path.
+- `DEVPKEY_Device_SessionId` assigns an input device to a session without any driver, which is lovely for ordinary sessions.
+  With a child session it works halfway: the first session lets go of the device, the child does not pick it up.
+
+## Picture
+
+- RDP itself: 14 fps at 2560×1440. The 30 fps cap is lifted by `DWMFRAMEINTERVAL=15` under
+  `HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations`, for new sessions, without a reboot. That is still not enough for a game.
+- So: Desktop Duplication inside the child session, copy into a `SHARED_NTHANDLE | SHARED_KEYEDMUTEX` texture named in `Global\`,
+  open it by name in the first session on the same adapter, present it in a borderless window. In a VM this added 2–3 ms to a 47 ms reference.
+  `Windows.Graphics.Capture` refused to capture the monitor there while Explorer was not running.
+- Desktop Duplication hands over the mouse pointer separately. You have to draw it.
+- The RDP picture still flows and has to be received, even if nobody looks at it:
+  - `SuppressOutput` freezes the entire desktop, input included.
+  - Not acknowledging frames is nearly free (0.17 MB/s), but after 80 seconds WoW started to report `GPU Hung`, seven times in a row. Acknowledge them.
+  - The old bitmap path (no graphics pipeline) pushes 40 MB/s and starves the sound.
+- After 36 minutes of play TermService crashed in `RDPSERVERBASE.dll`, `CacNx::ProgressiveEntropyEncodeTile+0x13b`. Offering only
+  RDPGFX versions 8/8.1 with the THINCLIENT flag makes the server use a different encoder. No crash since.
+- A session survives a TermService crash. Start the service, connect again, and the game is still running.
+
+## Sound
+
+- RDP sound comes in 186 ms chunks. With enough buffer not to stutter, that is about 300 ms.
+- WASAPI loopback of the "Remote Audio" device *inside* the child session gives clean 10 ms chunks. The RDP sound channel must
+  stay open, with a client that throws the data away, or the device does not exist.
+
+## Two people, one desktop layout
+
+- The second person's monitor still belongs to the first session, so the first person's mouse can wander onto it. Placing that
+  monitor so that it touches the others only at a corner stops this: 0 crossings of 63, even with "Ease cursor movement between displays" on.
+  Apply the layout without saving it, and Windows itself remembers the old one.
+- Programs can still throw the cursor there. Watch for it and put it back.
+- The full-screen window of the second seat must be excluded from Aero Peek (`DWMWA_EXCLUDED_FROM_PEEK`), or hovering over a
+  taskbar thumbnail blanks the neighbour's game.
+- The Snipping Tool dims *all* monitors with a topmost window. Listen for `EVENT_OBJECT_SHOW`, `EVENT_SYSTEM_FOREGROUND` and
+  `EVENT_OBJECT_REORDER`, and raise your window again. The neighbour does not notice.
+- If nobody touches the first seat's keyboard, Windows turns off all the monitors, including the one with the game. Keep the display awake while the second seat is in use.
+
+## Roads we left
+
+- **Two real console sessions.** With a kernel debugger attached to a VM we got two live desktops by intervening in three places in
+  `win32k`. Great fun, one run, and nothing you would want to ship.
+- **A second session through fast user switching.** The GPU keeps rendering at 60 fps in a disconnected session and a texture even
+  reaches the other session, but the game's window is occluded, capture gives nothing and `SendInput` is refused.
+- **Our own protocol module.** The child session listener loads its protocol DLL through a COM registration and does not check a
+  signature; our logging shim ran inside TermService. It could replace RDP altogether, but we have not learned to talk to `RdpIdd` without `rdpcorets.dll`.

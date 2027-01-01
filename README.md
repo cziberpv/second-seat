@@ -87,7 +87,8 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 - **Steam works in both seats at once**, each person with their own account. Steam itself expects to run once per PC, so the program [tells the two apart](FINDINGS.md#two-steams).
   If Steam was running while you installed or updated, close it once and start it again. When one person closes Steam, give it a couple of seconds before you click a Steam shortcut in the other seat.
 - Some games read the mouse through Microsoft's GameInput, and it [listens to one seat at a time](FINDINGS.md#one-focus-for-the-whole-pc). While the second seat is open we switch that off. Start such a game after you open the seat: it looks at the switch once.
-- Games can tell that they run in a remote session (`SM_REMOTESESSION`). WoW and Factorio do not mind. Kernel anti-cheats: not tested.
+- Games can tell that they run in a remote session (`SM_REMOTESESSION`). WoW and Factorio do not mind.
+- Games with a kernel anti-cheat may not accept the second seat's mouse. One person [reports](https://github.com/cziberpv/second-seat/issues/8) that it freezes in Valorant. We have not tried such games and will not work around an anti-cheat.
 - Bluetooth is experimental: it works with a virtual Bluetooth mouse and keyboard in a test machine, we have not tried real ones. A cable or their own USB receiver is the safe choice.
 - A mouse that shares a USB receiver with yours cannot move alone. Two identical keyboards or mice are told apart by their USB port: after moving the second person's one to another port, run the setup again.
 - A precision touchpad on the second person's keyboard does not move their cursor.

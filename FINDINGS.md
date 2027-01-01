@@ -146,7 +146,11 @@ Tried on Windows 11 Home with two clients at the sign-in window, from two folder
   Raw input, DirectInput and the cursor are not affected. Seen with GameInput 0.2309 and 4.1.327 on Windows 11 Home 26300.10251.
 - GameInput has its own switch for this, input in the background: `BackgroundInput` = 1 (DWORD) in `HKLM\SOFTWARE\Microsoft\GameInputRedist` for every program, or in `...\GameInputRedist\Exe\<name.exe>` for one.
   With it the mouse works in both seats, whoever has the focus. The list with `steam.exe` in `HKLM\SOFTWARE\Microsoft\GameInput` is another thing and did not help.
-- The price: a game hears the mouse while another window of the same seat is in front. What it does to gamepads is not tested.
+- The price: a game hears the mouse while another window of the same seat is in front.
+- We set it while the seat is open, if GameInput is installed, and put it back after.
+- A game reads the switch once, when it starts. One that was running before the seat was opened stays mute after a click in the other seat, and restarting the GameInput service does not help. It has to be started again.
+- A gamepad belongs to nobody. With an Xbox One pad, XInput hears it in both seats, whatever is in front. GameInput and Windows.Gaming.Input hear it only in the window that got the focus last on the whole PC;
+  what the switch does to them is not tested.
 
 ## Roads we left
 

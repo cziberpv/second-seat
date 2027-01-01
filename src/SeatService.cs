@@ -110,8 +110,8 @@ class Kept
 
 class Seat
 {
-    const string Frames = @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations", Prompts = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", Forever = "2592000";
-    static readonly Setting[] Wanted = { new Setting { path = Frames, name = "DWMFRAMEINTERVAL", value = 15 }, new Setting { path = Prompts, name = "PromptOnSecureDesktop", value = 0 } };
+    const string Frames = @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations", Prompts = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", GameInput = @"SOFTWARE\Microsoft\GameInputRedist", Forever = "2592000";
+    static readonly Setting[] Wanted = { new Setting { path = Frames, name = "DWMFRAMEINTERVAL", value = 15 }, new Setting { path = Prompts, name = "PromptOnSecureDesktop", value = 0 }, new Setting { path = GameInput, name = "BackgroundInput", value = 1 } };
 
     readonly Board board; readonly AutoResetEvent wake = new AutoResetEvent(false); readonly List<Kept> kept = new List<Kept>();
     volatile string asked; volatile bool stopping; uint owner, inside; Link link; bool open; DateTime returned, knocked; int knocks;
@@ -291,8 +291,8 @@ class Seat
         Files.Forget(); Files.Note("restored: " + string.Join(", ", was.settings.Select(s => s.name + "=" + Current(s))));
     }
 
-    static int? Current(Setting s) { using (var k = Registry.LocalMachine.OpenSubKey(s.path)) return (int?)k.GetValue(s.name); }
-    static void Apply(Setting s) { using (var k = Registry.LocalMachine.OpenSubKey(s.path, true)) if (s.value == null) k.DeleteValue(s.name, false); else k.SetValue(s.name, s.value.Value, RegistryValueKind.DWord); }
+    static int? Current(Setting s) { using (var k = Registry.LocalMachine.OpenSubKey(s.path)) return k == null ? null : (int?)k.GetValue(s.name); }
+    static void Apply(Setting s) { using (var k = Registry.LocalMachine.OpenSubKey(s.path, true)) if (k == null) return; else if (s.value == null) k.DeleteValue(s.name, false); else k.SetValue(s.name, s.value.Value, RegistryValueKind.DWord); }
     static int Boot() { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters")) return (int)k.GetValue("BootId", 0); }
 }
 

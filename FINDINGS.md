@@ -121,6 +121,17 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
   With it both clients and two Factorios run side by side, and a click on a `steam://` shortcut closes nobody.
 - The ordinary Steam must not start in the second seat at all: it closes the first person's, then adds itself to autostart there.
 
+## One focus for the whole PC
+
+- Windows announces "the focus has moved" (WNF state `0x0d83063ea3bc7875`) with system scope: one process id for all sessions, without saying whose desktop it is.
+  Normally only one desktop is live, so nobody notices. With a second seat the two desktops overwrite each other's answer.
+- Microsoft's GameInput, which games built with the Xbox tools can use, believes it. Its library reads the mouse inside the game, in the game's own session, and hears it all the time.
+  But its service compares the game's process id with that one focus, and mutes every other game. So a click in one seat silences the GameInput mouse in the other until the focus changes there.
+  Raw input, DirectInput and the cursor are not affected. Seen with GameInput 0.2309 and 4.1.327 on Windows 11 Home 26300.10251.
+- GameInput has its own switch for this, input in the background: `BackgroundInput` = 1 (DWORD) in `HKLM\SOFTWARE\Microsoft\GameInputRedist` for every program, or in `...\GameInputRedist\Exe\<name.exe>` for one.
+  With it the mouse works in both seats, whoever has the focus. The list with `steam.exe` in `HKLM\SOFTWARE\Microsoft\GameInput` is another thing and did not help.
+- The price: a game hears the mouse while another window of the same seat is in front. What it does to gamepads is not tested.
+
 ## Roads we left
 
 - **Two real console sessions.** With a kernel debugger attached to a VM we got two live desktops by intervening in three places in

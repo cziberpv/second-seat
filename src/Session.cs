@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
@@ -40,6 +43,7 @@ static class Session
     [DllImport("userenv", SetLastError = true)] static extern bool CreateEnvironmentBlock(out IntPtr block, IntPtr token, bool inherit);
     [DllImport("userenv")] static extern bool DestroyEnvironmentBlock(IntPtr block);
     [DllImport("advapi32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUserW(IntPtr token, string exe, StringBuilder line, IntPtr process, IntPtr thread, bool inherit, uint flags, IntPtr environment, string folder, ref Startup how, out Started started);
+    [DllImport("advapi32", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int what, out IntPtr answer, int size, out int needed);
     [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
 
     static void Check(bool ok, string what) { if (!ok) { var e = new Win32Exception(); throw new Exception(what + ": " + e.Message); } }
@@ -54,6 +58,20 @@ static class Session
     {
         IntPtr token; if (!WTSQueryUserToken(session, out token)) return null;
         try { using (var who = new WindowsIdentity(token)) return who.User; } finally { CloseHandle(token); }
+    }
+
+    public static IEnumerable<uint> All() { return Process.GetProcesses().Select(p => (uint)p.SessionId).Distinct().ToList(); }
+
+    // An administrator is signed in twice: once as an ordinary user, once for what was allowed through the UAC prompt
+    public static void As(uint session, Action work)
+    {
+        const int Linked = 19; IntPtr token, other; int size; if (!WTSQueryUserToken(session, out token)) return;
+        try
+        {
+            using (var who = new WindowsIdentity(token)) using (who.Impersonate()) work();
+            if (GetTokenInformation(token, Linked, out other, IntPtr.Size, out size)) try { using (var who = new WindowsIdentity(other)) using (who.Impersonate()) work(); } finally { CloseHandle(other); }
+        }
+        finally { CloseHandle(token); }
     }
 
     public static bool Disconnected(uint session)

@@ -298,12 +298,17 @@ class Seat
 
 class SeatService : ServiceBase
 {
-    readonly SecurityIdentifier owner; Seat seat; Thread work;
-    public SeatService(string owner) { this.owner = new SecurityIdentifier(owner); ServiceName = "Seat"; }
+    readonly SecurityIdentifier owner; Seat seat; Thread work; SeatNames names;
+    public SeatService(string owner) { this.owner = new SecurityIdentifier(owner); ServiceName = "Seat"; CanHandleSessionChangeEvent = true; }
 
     protected override void OnStart(string[] a)
     {
-        var board = new Board(); seat = new Seat(board); work = new Thread(seat.Run) { IsBackground = true }; work.Start(); new SeatDoor(owner, board, seat.Command);
+        names = new SeatNames(); var board = new Board(); seat = new Seat(board); work = new Thread(seat.Run) { IsBackground = true }; work.Start(); new SeatDoor(owner, board, seat.Command);
+    }
+
+    protected override void OnSessionChange(SessionChangeDescription what)
+    {
+        if (what.Reason == SessionChangeReason.SessionLogon) names.SignedIn((uint)what.SessionId); else if (what.Reason == SessionChangeReason.SessionLogoff) names.SignedOut((uint)what.SessionId);
     }
 
     protected override void OnStop() { seat.Stop(); for (int i = 0; i < 12 && !work.Join(5000); i++) RequestAdditionalTime(10000); }

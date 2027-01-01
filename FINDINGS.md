@@ -113,13 +113,29 @@ The `mstscax` control needs a window on your desktop, and minimizing it stops th
 
 ## Two Steams
 
-- Steam writes the process id of the running client to one place for the whole PC: `SteamPID` in `HKLM\SOFTWARE\Valve\Steam` and in its `WOW6432Node` twin.
-  A `steam.exe` that starts, even from a `steam://` shortcut, shuts down the client named there, another person's too, and its game goes with it.
-- What works for us: the second person has their own copy of Steam in another folder, with its own library, started with `-master_ipc_name_override=<name>`.
-  Games started from that client find it; a game started by hand needs the environment variable `steam_master_ipc_name_override=<name>`.
-- The copy still writes its own id to `SteamPID`, and not only when it starts. A small program in the first session puts the first client's id back.
-  With it both clients and two Factorios run side by side, and a click on a `steam://` shortcut closes nobody.
-- The ordinary Steam must not start in the second seat at all: it closes the first person's, then adds itself to autostart there.
+Steam says "I am running" in two places, both one for the whole PC:
+
+- the event `Global\Valve_SteamIPC_Class`, open to everybody. It also means "there is a command for you";
+- `HKLM\SOFTWARE\Valve\Steam` and its `WOW6432Node` twin: `SteamPID`, whose client it is, and `TempAppCmdLine`, the command itself.
+
+A `steam.exe` that starts, even from a `steam://` shortcut, looks for the event. If the client in `SteamPID` belongs to another session, it is told to shut down, with its game.
+Otherwise the command goes to whoever wakes up first: with two clients up, the second seat's took 3 clicks of the first seat's 8.
+
+What did not work:
+
+- `-master_ipc_name_override=<name>` skips that check, but the client still creates and listens to the same event.
+- Refusing the second person the registry key: the Steam service puts the rights back when it starts, and the first Steam does not start at all while the second one is up.
+- Windows can give a process object names of its own (`PROC_THREAD_ATTRIBUTE` 19, BNO isolation). It separates `Local\`, but `Global\` still leads outside.
+
+What works: the event's name becomes a symbolic link to `\??\SeatNames\Valve_SteamIPC_Class`. `\??` is the folder of drive letters, and every sign-in has its own.
+There `SeatNames` leads to the object names of that person's session, so two ordinary clients ask for the same name and get two events. `SteamPID` is wiped while two people are signed in: without it nobody is told to leave.
+
+- Creating a name does not look into the common `\GLOBAL??`, only opening does. So the link has to be there for every sign-in, and for an administrator twice, before and after the UAC prompt.
+  Without it the client gets no event and does not hear `steam://` shortcuts. Somebody who starts Steam through "run as another user" is in that position.
+- A name that a running Steam holds cannot be replaced. The service makes the link when the PC starts, before anybody signs in, or waits until Steam is closed.
+- The links live as long as the service does. If it restarts, a running Steam does not notice.
+
+Tried on Windows 11 Home with two clients at the sign-in window, from two folders and from one. Not tried there: two accounts and a game on each seat.
 
 ## One focus for the whole PC
 

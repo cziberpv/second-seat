@@ -31,12 +31,27 @@ class SeatSwitch : Form
         work.SetApartmentState(ApartmentState.STA); work.Start();
     }
 
+    internal static int Chord(string shortcut)
+    {
+        if (string.IsNullOrWhiteSpace(shortcut) || shortcut.Contains(",")) return 0;
+        var parts = shortcut.Split('+'); Keys key;
+        if (!Enum.TryParse(parts.Last(), true, out key) || (int)key < 1 || (int)key > 254) return 0;
+        int modifiers = 0;
+        foreach (var part in parts.Take(parts.Length - 1))
+        {
+            int i = Array.IndexOf(new[] { "alt", "ctrl", "shift", "win" }, part.ToLowerInvariant());
+            if (i < 0 || (modifiers & (1 << i)) != 0) return 0;
+            modifiers |= 1 << i;
+        }
+        return (modifiers << 16) | (int)key;
+    }
+
     SeatSwitch(string shortcut)
     {
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; MinimumSize = Size.Empty; Text = "Second seat";
-        const int OncePerPress = 0x4000; var parts = shortcut.Split('+'); var key = (Keys)Enum.Parse(typeof(Keys), parts.Last(), true);
-        var modifiers = parts.Take(parts.Length - 1).Sum(p => 1 << Array.IndexOf(new[] { "alt", "ctrl", "shift", "win" }, p.ToLowerInvariant()));
-        if (!RegisterHotKey(Handle, 1, modifiers | OncePerPress, (int)key)) SeatLink.Ask("note " + shortcut + " is taken by another program, error " + Marshal.GetLastWin32Error());
+        const int OncePerPress = 0x4000; var chord = Chord(shortcut);
+        if (chord == 0) { SeatLink.Ask("note invalid shortcut " + shortcut); return; }
+        if (!RegisterHotKey(Handle, 1, (chord >> 16) | OncePerPress, chord & 0xffff)) SeatLink.Ask("note " + shortcut + " is taken by another program, error " + Marshal.GetLastWin32Error());
         RegisterRawInputDevices(new[] { new Source { Page = 1, Usage = 2, Window = Handle } }, 1, Marshal.SizeOf(typeof(Source)));
     }
 

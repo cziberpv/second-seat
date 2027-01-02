@@ -67,9 +67,9 @@ static BOOL ready(freerdp* i) {
 
 #define API extern "C" __declspec(dllexport)
 
-API int LinkOpen(const wchar_t* log, const wchar_t* user, const wchar_t* password, int width, int height, int scale, const wchar_t* sound, const wchar_t* mic, const wchar_t* tuning) {
+API int LinkOpen(const wchar_t* log, const wchar_t* user, const wchar_t* password, int width, int height, int scale, const wchar_t* sound, const wchar_t* mic, const wchar_t* tuning, int absolute) {
     tune = utf8(tuning); if (knob("log", 0)) SetEnvironmentVariableW(L"WLOG_FILTER", L"com.freerdp.channels.rdpsnd.client:DEBUG");
-    mouse = {knob("absolute", 0) == 1 && width > 0 && height > 0, width, height, width / 2, height / 2};
+    mouse = {absolute != 0 && width > 0 && height > 0, width, height, width / 2, height / 2};
     if (!journal) journal = _wfsopen(log, L"w", _SH_DENYWR); std::wstring folder = log; folder.resize(folder.find_last_of(L'\\'));
     SetEnvironmentVariableW(L"WLOG_APPENDER", L"FILE"); SetEnvironmentVariableW(L"WLOG_LEVEL", L"WARN"); SetEnvironmentVariableW(L"WLOG_FILEAPPENDER_OUTPUT_FILE_PATH", folder.c_str()); SetEnvironmentVariableW(L"WLOG_FILEAPPENDER_OUTPUT_FILE_NAME", L"freerdp.log");
     RDP_CLIENT_ENTRY_POINTS e{}; e.Version = RDP_CLIENT_INTERFACE_VERSION; e.Size = sizeof(RDP_CLIENT_ENTRY_POINTS_V1); e.ContextSize = sizeof(rdpClientContext);
@@ -111,6 +111,14 @@ API void LinkRun() {
 
 API void LinkLights(Lights tell) { lights = tell; }
 API int LinkLocks(int flags) { if (!live) return 0; Timed t; return freerdp_input_send_synchronize_event(link->input, (UINT32)flags); }
+API int LinkToggleMouse(int x, int y) {
+    std::lock_guard<std::mutex> one(sending);
+    if (!live || x < 0 || y < 0 || x >= mouse.width || y >= mouse.height) return 0;
+    mouse.x = x; mouse.y = y; mouse.absolute = !mouse.absolute;
+    note("mouse now %s", mouse.absolute ? "absolute" : "relative");
+    return mouse.absolute ? 2 : 1;
+}
+
 API int LinkMouse(int flags, int x, int y) {
     if (!live) return 0;
     Timed t;

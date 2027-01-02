@@ -23,7 +23,15 @@ class SeatConfig : SeatScreen
 {
     public string user, mic, hold, @switch; public object sound; public SeatScreen[] more = new SeatScreen[0]; public SeatScreen[] Screens { get { return new SeatScreen[] { this }.Concat(more).ToArray(); } }
     public string[] Sounds { get { return sound is System.Collections.IEnumerable && !(sound is string) ? ((System.Collections.IEnumerable)sound).Cast<string>().ToArray() : new[] { (string)sound ?? "" }; } }
-    internal string LinkTune { get { return more.Length == 0 ? tune ?? "" : Regex.Replace(tune ?? "", @"\babsolute=\d+\b", "absolute=0"); } }
+    public string mouse, mouseSwitch;
+    internal bool Absolute { get { return more.Length == 0 && mouse == "absolute"; } }
+    internal int MouseKey
+    {
+        get {
+            int key = SeatSwitch.Chord(mouseSwitch);
+            return more.Length == 0 && ((key >> 16) & 3) != 0 && key != SeatSwitch.Chord(@switch) ? key : 0;
+        }
+    }
     public string tune = ""; public string[] devices, games; public bool OwnSound { get { return !Regex.IsMatch(tune ?? "", @"\bear=0\b"); } }
 }
 class Setting { public string path, name; public int? value; }
@@ -66,7 +74,7 @@ class Link
 
     public void Connect(SeatConfig seat, string password)
     {
-        to.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "user", seat.user }, { "password", password }, { "size", seat.size }, { "scale", seat.scale }, { "sound", seat.Sounds.FirstOrDefault() ?? "" }, { "mic", seat.mic ?? "" }, { "tune", seat.LinkTune }, { "switch", seat.@switch ?? "" } }));
+        to.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "user", seat.user }, { "password", password }, { "size", seat.size }, { "scale", seat.scale }, { "sound", seat.Sounds.FirstOrDefault() ?? "" }, { "mic", seat.mic ?? "" }, { "tune", seat.tune ?? "" }, { "switch", seat.@switch ?? "" }, { "absolute", seat.Absolute } }));
         new Thread(() =>
         {
             try
@@ -87,6 +95,11 @@ class Link
     static void Restart(string part) { try { if (Files.Changed().parts.Contains(part)) HidDevice.Restart(part); } catch (Exception e) { Files.Note(e.Message); } }
 
     public void Tell(string what) { try { to.WriteLine(what); } catch (IOException) { } }
+    public void Input(IEnumerable<string> parts, string mouseCommand)
+    {
+        if (mouseCommand != null) Tell(mouseCommand);
+        Tell("parts " + string.Join(" ", parts));
+    }
     public bool Lost { get { return lost || !process.Alive; } }
     public string Problem { get { return problem; } }
     public uint? Inside { get { var id = Interlocked.Read(ref session); return id < 0 ? (uint?)null : (uint)id; } }
@@ -116,7 +129,7 @@ class Seat
     static readonly Setting[] Wanted = { new Setting { path = Frames, name = "DWMFRAMEINTERVAL", value = 15 }, new Setting { path = Prompts, name = "PromptOnSecureDesktop", value = 0 }, new Setting { path = GameInput, name = "BackgroundInput", value = 1 } };
 
     readonly Board board; readonly AutoResetEvent wake = new AutoResetEvent(false); readonly List<Kept> kept = new List<Kept>();
-    volatile string asked; volatile bool stopping; uint owner, inside; Link link; bool open; DateTime returned, knocked; int knocks;
+    volatile string asked; volatile bool stopping; uint owner, inside; Link link; string mouseCommand; bool open; DateTime returned, knocked; int knocks;
 
     public Seat(Board board) { this.board = board; }
 
@@ -200,7 +213,14 @@ class Seat
         }
         Step("Taking the mouse and keyboard"); changed.parts = seat.devices.SelectMany(HidDevice.Parts).Distinct().ToList(); Files.Remember(changed); foreach (var p in changed.parts) HidDevice.Take(p);
         Step("Starting input and picture");
-        link.Tell("parts " + string.Join(" ", changed.parts));
+        int key = seat.MouseKey; mouseCommand = null;
+        if (key != 0)
+        {
+            var pipe = "seat-pointer-" + Guid.NewGuid().ToString("N");
+            mouseCommand = "mouse " + pipe + " " + inside + " " + who.Value;
+            shapes += " " + key + " " + pipe;
+        }
+        link.Input(changed.parts, mouseCommand);
         for (int i = 0; i < screens.Length; i++)
         {
             var log = (i == 0 ? "" : "-" + (i + 1)) + ".log\" " + Forever + " " + i + " ";
@@ -250,7 +270,7 @@ class Seat
             catch (Exception e) { Files.Note("no way back yet: " + e.Message); if (DateTime.UtcNow > end) throw; Thread.Sleep(1000); }
         }
         if (link.Inside != inside) throw new Exception("The old session did not come back");
-        link.Tell("parts " + string.Join(" ", Files.Changed().parts)); returned = DateTime.UtcNow; knocks = 0; Files.Note("back in session " + inside); board.Show(Phase.Open, "again since " + DateTime.Now.ToString("HH:mm"));
+        link.Input(Files.Changed().parts, mouseCommand); returned = DateTime.UtcNow; knocks = 0; Files.Note("back in session " + inside); board.Show(Phase.Open, "again since " + DateTime.Now.ToString("HH:mm"));
     }
 
     void Close(string why)

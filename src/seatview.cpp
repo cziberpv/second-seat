@@ -112,9 +112,41 @@ public:
 std::wstring numbered(const wchar_t* name, int screen) { return screen ? name + std::to_wstring(screen + 1) : name; }
 winrt::handle signal(const wchar_t* name, int screen, AnySeat& owner) { winrt::handle h{CreateEventW(&owner.sa, FALSE, FALSE, numbered(name, screen).c_str())}; winrt::check_bool((bool)h); return h; }
 
-// Logs which window came to the front: there is no other way to learn what covered the game for a second.
-void watchFront() {
-    std::thread([] {
+static BYTE changeMouse(const std::wstring& pipe, POINT at) {
+    winrt::file_handle connection{CreateFileW(pipe.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr)};
+    DWORD n; BYTE mode = 0;
+    if (!connection || !WriteFile(connection.get(), &at, sizeof(at), &n, nullptr) || n != sizeof(at)) return 0;
+    auto until = GetTickCount64() + 1000;
+    for (;;) {
+        if (!PeekNamedPipe(connection.get(), nullptr, 0, nullptr, &n, nullptr) || GetTickCount64() >= until) return 0;
+        if (n) break;
+        Sleep(1);
+    }
+    return ReadFile(connection.get(), &mode, sizeof(mode), &n, nullptr) && n == 1 ? mode : 0;
+}
+
+static void toggleMouse(const std::wstring& pipe) {
+    POINT at; if (!GetCursorPos(&at)) return;
+    BYTE mode = changeMouse(pipe, at);
+    if (mode != 1 && mode != 2) { note("mouse shortcut unavailable"); return; }
+    const wchar_t* text = mode == 2 ? L"Absolute" : L"Relative";
+    note("mouse %ls", text);
+    static HWND label;
+    if (!label) {
+        int height = MulDiv(36, GetDpiForSystem(), 96), width = height * 5;
+        label = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+            L"STATIC", L"", WS_POPUP | SS_CENTER | SS_CENTERIMAGE, (GetSystemMetrics(SM_CXSCREEN) - width) / 2, height,
+            width, height, nullptr, nullptr, nullptr, nullptr);
+        if (!label) return;
+        SetLayeredWindowAttributes(label, 0, 235, LWA_ALPHA);
+        SendMessageW(label, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), 0);
+    }
+    SetWindowTextW(label, text);
+    if (SetTimer(label, 1, 1000, [](HWND w, UINT, UINT_PTR id, DWORD) { KillTimer(w, id); ShowWindow(w, SW_HIDE); })) ShowWindow(label, SW_SHOWNOACTIVATE);
+}
+
+void watchFront(int key, std::wstring pipe) {
+    std::thread([key, pipe] {
         auto tell = [](HWINEVENTHOOK, DWORD what, HWND w, LONG object, LONG, DWORD, DWORD) {
             if (!w || object != OBJID_WINDOW) return;
             wchar_t kind[80] = L"", path[MAX_PATH] = L"?"; DWORD pid = 0, n = MAX_PATH; GetClassNameW(w, kind, 80); GetWindowThreadProcessId(w, &pid);
@@ -122,12 +154,16 @@ void watchFront() {
             note("%s %ls [%ls]", what == EVENT_SYSTEM_FOREGROUND ? "front" : what == EVENT_SYSTEM_MINIMIZESTART ? "minimized" : "restored", PathFindFileNameW(path), kind);
         };
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, tell, 0, 0, WINEVENT_OUTOFCONTEXT); SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, tell, 0, 0, WINEVENT_OUTOFCONTEXT);
-        for (MSG m; GetMessageW(&m, nullptr, 0, 0) > 0;) DispatchMessageW(&m);
+        if (key && !RegisterHotKey(nullptr, 1, HIWORD(key) | MOD_NOREPEAT, LOWORD(key))) note("mouse shortcut unavailable %lu", GetLastError());
+        for (MSG m; GetMessageW(&m, nullptr, 0, 0) > 0;) {
+            if (m.message == WM_HOTKEY && m.wParam == 1) toggleMouse(pipe);
+            else DispatchMessageW(&m);
+        }
     }).detach();
 }
 
 void send(ULONGLONG end, int screen, DWORD interval, const std::vector<Screen>& screens) {
-    if (screen == 0) { watchFront(); if (screens.size() > 1) keepScreens(screens, end); }
+    if (screen == 0 && screens.size() > 1) keepScreens(screens, end);
     AnySeat owner; auto ready = signal(Ready, screen, owner), renewed = signal(Renewed, screen, owner); Meter meter{"sent"}; using Clock = std::chrono::steady_clock; const auto pace = std::chrono::milliseconds(std::min<DWORD>(interval, 8));
     while (GetTickCount64() < end) try {
         Desktop desk; HRESULT hr;
@@ -376,7 +412,14 @@ int wmain(int argc, wchar_t** argv) {
     ULONGLONG end = GetTickCount64() + _wtoi(argv[3]) * 1000ull;
     std::wstring what = argv[1]; auto where = argc > 4 ? argv[4] : L""; int screen = _wtoi(where); std::vector<Screen> screens; std::vector<std::wstring> names;
     try {
-        if (what == L"send") { for (int i = 6; i + 4 < argc; i += 5) screens.push_back({_wtoi(argv[i]), _wtoi(argv[i + 1]), _wtoi(argv[i + 2]), _wtoi(argv[i + 3]), _wtoi(argv[i + 4])}); if (screen >= (int)screens.size()) return 2; pull(screens); send(end, screen, _wtoi(argv[5]), screens); }
+        if (what == L"send") {
+            int i = 6;
+            for (; i + 4 < argc; i += 5) screens.push_back({_wtoi(argv[i]), _wtoi(argv[i + 1]), _wtoi(argv[i + 2]), _wtoi(argv[i + 3]), _wtoi(argv[i + 4])});
+            if (screen >= (int)screens.size()) return 2;
+            bool shortcut = screens.size() == 1 && i + 2 == argc;
+            if (screen == 0) watchFront(shortcut ? _wtoi(argv[i]) : 0, shortcut ? std::wstring(L"\\\\.\\pipe\\") + argv[i + 1] : L"");
+            pull(screens); send(end, screen, _wtoi(argv[5]), screens);
+        }
         else if (what == L"show") { for (int i = 5; i < argc; i++) names.push_back(argv[i]); if (screen >= (int)names.size()) return 2; show(end, screen, names); }
         else if (what == L"apart") { for (int i = 4; i < argc; i++) names.push_back(argv[i]); return names.empty() ? 2 : setApart(names); }
         else if (what == L"rate") { for (int i = 4; i < argc; i++) names.push_back(argv[i]); return fastest(names); }

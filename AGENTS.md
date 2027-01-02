@@ -152,8 +152,9 @@ Read `service.log` first, then `log\link.log` and `log\freerdp.log`.
 
 Uninstall: Settings > Apps, or `SecondSeatSetup.exe /remove /quiet`. It leaves the account itself and its right to unlock a remote session.
 
-Stuck, or fixed something others will hit too? Open an issue or a pull request at github.com/cziberpv/second-seat with the Windows build, the end of
-`service.log` and what you changed. Remove account names from the logs first, and ask the person before posting.
+Stuck, or fixed something others will hit too? Open an issue or a pull request at github.com/cziberpv/second-seat and say what you changed.
+*Report a problem* in the tray icon, or `Seat.exe report`, puts the versions, the settings and the ends of the logs into `second-seat-report.txt` on the desktop,
+without the account names and the name of the PC. Read it and ask the person before posting.
 
 ## Working on the code
 
@@ -170,6 +171,7 @@ Stuck, or fixed something others will hit too? Open an issue or a pull request a
 | `seatmic.cpp` | Inside the link process: records the chosen microphone for the RDP audio input channel |
 | `Session.cs` | Starting processes in other sessions, child session calls |
 | `SeatDoor.cs`, `SeatTray.cs`, `SeatPause.cs` | The pipe between the service and the tray, the tray icon, the `hold` file |
+| `SeatReport.cs` | The file for an issue |
 | `SeatSetup.cs` | The setup: installing, `/quiet`, `/remove` |
 | `SeatWindow.cs`, `Hardware.cs`, `Sound.cs` | Its window; what it shows and how that becomes `seat.json`; sound levels and the test sound |
 | `Version.cs`, `version.rc` | The name and version every file carries. `Version.cs` is the only place to change the number |

@@ -4,7 +4,7 @@ cd /d "%~dp0src"
 set csc=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
 set wpf=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\WPF
 set opt=/nologo /nowarn:0649 /utf8output /codepage:65001 /platform:x64 /target:winexe /win32icon:seat.ico /r:System.Web.Extensions.dll /r:System.ServiceProcess.dll /r:System.Security.dll
-set seat=Version.cs SeatTray.cs SeatService.cs SeatNames.cs SeatLink.cs SeatSwitch.cs SeatInput.cs SeatDoor.cs SeatPause.cs Session.cs HidDevice.cs Lang.cs
+set seat=Version.cs SeatTray.cs SeatService.cs SeatNames.cs SeatLink.cs SeatSwitch.cs SeatInput.cs SeatDoor.cs SeatPause.cs SeatReport.cs Session.cs HidDevice.cs Lang.cs
 set lang=
 for %%f in (lang\*.txt) do call set lang=%%lang%% /resource:%%f,%%~nxf
 set setup=%opt% /main:Setup /r:System.IO.Compression.dll /r:System.DirectoryServices.AccountManagement.dll /r:%wpf%\PresentationFramework.dll /r:%wpf%\PresentationCore.dll /r:%wpf%\WindowsBase.dll /r:%wpf%\UIAutomationProvider.dll /r:System.Xaml.dll %lang% SeatSetup.cs SeatWindow.cs Hardware.cs Sound.cs %seat%

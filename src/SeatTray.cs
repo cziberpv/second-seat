@@ -18,7 +18,7 @@ class SeatTray : ApplicationContext
 
     readonly NotifyIcon icon = new NotifyIcon { Visible = true }; readonly Control ui = new Control();
     readonly ToolStripMenuItem state = new ToolStripMenuItem { Enabled = false }, act = new ToolStripMenuItem(), setup = new ToolStripMenuItem();
-    readonly ToolStripMenuItem quit = new ToolStripMenuItem();
+    readonly ToolStripMenuItem report = new ToolStripMenuItem(), quit = new ToolStripMenuItem();
     string detail = "";
     readonly System.Windows.Forms.Timer blink = new System.Windows.Forms.Timer { Interval = 450 };
     Phase phase = Phase.Closed; bool lit = true, known; volatile StreamWriter service; readonly SeatPause pause;
@@ -26,11 +26,12 @@ class SeatTray : ApplicationContext
     SeatTray(WaitHandle greet)
     {
         ui.CreateControl(); var handle = ui.Handle;
-        icon.ContextMenuStrip = new ContextMenuStrip { ImageScalingSize = SystemInformation.SmallIconSize }; icon.ContextMenuStrip.Items.AddRange(new ToolStripItem[] { state, new ToolStripSeparator(), act, setup, new ToolStripSeparator(), quit }); icon.ContextMenuStrip.Opening += (s, e) => Words();
-        quit.Click += (s, e) => Exit(); setup.Image = Sign("\uE713"); quit.Image = Sign("\uE7E8");
+        icon.ContextMenuStrip = new ContextMenuStrip { ImageScalingSize = SystemInformation.SmallIconSize }; icon.ContextMenuStrip.Items.AddRange(new ToolStripItem[] { state, new ToolStripSeparator(), act, setup, report, new ToolStripSeparator(), quit }); icon.ContextMenuStrip.Opening += (s, e) => Words();
+        quit.Click += (s, e) => Exit(); setup.Image = Sign("\uE713"); report.Image = Sign("\uE9D9"); quit.Image = Sign("\uE7E8");
         icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) typeof(NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(icon, null); };
         act.Click += (s, e) => Ask(phase == Phase.Closed || phase == Phase.Failed ? "open" : "close");
         setup.Click += (s, e) => { try { Process.Start(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Setup.exe")); } catch (Win32Exception) { } };
+        report.Click += (s, e) => { report.Enabled = false; ThreadPool.QueueUserWorkItem(x => { string why = null; try { SeatReport.Show(); } catch (Exception failed) { why = failed.Message; } ui.BeginInvoke((Action)(() => { report.Enabled = true; if (why != null) icon.ShowBalloonTip(15000, "Second seat", why, ToolTipIcon.Warning); })); }); };
         blink.Tick += (s, e) => { lit = !lit; Draw(); };
         Show(Phase.Failed, "The service is not responding"); new Thread(Listen) { IsBackground = true }.Start(); pause = new SeatPause(() => known ? phase : (Phase?)null);
         ThreadPool.RegisterWaitForSingleObject(greet, (s, late) => ui.BeginInvoke((Action)(() => icon.ShowBalloonTip(10000, "Second seat", Lang.Of("The icon is next to the clock, look under ^ too."), ToolTipIcon.Info))), null, Timeout.Infinite, false);
@@ -82,7 +83,7 @@ class SeatTray : ApplicationContext
     // Another process chooses the language, the settings window.
     void Words()
     {
-        Lang.Recall(WindowsIdentity.GetCurrent().User.Value); setup.Text = Lang.Of("Settings"); quit.Text = Lang.Of("Quit the program"); var now = phase; var text = Lang.Of(detail);
+        Lang.Recall(WindowsIdentity.GetCurrent().User.Value); setup.Text = Lang.Of("Settings"); report.Text = Lang.Of("Report a problem"); quit.Text = Lang.Of("Quit the program"); var now = phase; var text = Lang.Of(detail);
         var name = now == Phase.Open ? "Second seat open" : now == Phase.Opening ? "Second seat opening" : now == Phase.Closing ? "Second seat closing" : now == Phase.Failed ? "Second seat failed" : "Second seat closed";
         state.Text = Lang.Of(name) + (text == "" ? "" : now == Phase.Open ? " " + text : ": " + text); icon.Text = state.Text.Length < 64 ? state.Text : state.Text.Substring(0, 62) + "…";
         act.Text = Lang.Of(now == Phase.Open ? "Close the second seat" : now == Phase.Opening ? "Cancel" : now == Phase.Failed ? "Try again" : "Open the second seat"); act.Image = Sign(now == Phase.Open ? "\uE71A" : now == Phase.Opening ? "\uE711" : now == Phase.Failed ? "\uE72C" : "\uE768");
@@ -127,6 +128,7 @@ static class Program
         if (a.Length > 0 && a[0] == "service") System.ServiceProcess.ServiceBase.Run(new SeatService(a[1]));
         else if (a.Length > 0 && a[0] == "link") SeatLink.Run(a[1], a[2]);
         else if (a.Length > 0 && a[0] == "restart") SeatService.Restart();
+        else if (a.Length > 0 && a[0] == "report") SeatReport.Show();
         else SeatTray.Run(a.Length > 0 && a[0] == "greet");
     }
 }

@@ -1,4 +1,7 @@
 using System;
+using System.ComponentModel;
+using System.Linq;
+using Microsoft.Win32.SafeHandles;
 
 // Run tests\input.cmd without installing the service or connecting a keyboard.
 static class InputTests
@@ -18,9 +21,41 @@ static class InputTests
         Same(true, HidDevice.Is(Mouse, Mouse)); Same(false, HidDevice.Is(Board, Mouse)); Same(false, HidDevice.Is(Mouse, null));
     }
 
+    static void Access(string expected, int restarts, int failure, params int[] results)
+    {
+        int i = 0, restarted = 0; string requests = "";
+        HidDevice.OpenFile attempt = delegate(uint access, int share, out SafeFileHandle file) {
+            requests += access.ToString("X") + "/" + share + " ";
+            int error = results[i++]; file = error == 0 ? new SafeFileHandle(new IntPtr(1), false) : null;
+            return error;
+        };
+        try {
+            bool writable;
+            using (var file = HidDevice.Open(attempt, () => restarted++, s => {}, out writable)) {
+                Same(0, failure); Same(false, file.IsInvalid); Same(!expected.EndsWith("80000000/0"), writable);
+            }
+        } catch (Win32Exception e) { Same(failure, e.NativeErrorCode); Same(true, e.Message.Contains("(" + failure + ")")); }
+        Same(expected, requests.Trim()); Same(results.Length, i); Same(restarts, restarted);
+    }
+
     static int Main()
     {
-        try { Names(); Console.WriteLine("Device names passed."); return 0; }
+        try {
+            Names();
+            Access("C0000000/0", 0, 0, 0);
+            Access("C0000000/0 80000000/0", 0, 0, 5, 0);
+            Access("C0000000/0 80000000/0", 0, 5, 5, 5);
+            Access("C0000000/0 80000000/0", 0, 32, 5, 32);
+            Access("C0000000/0", 0, 2, 2);
+            Access("C0000000/0 C0000000/0", 1, 0, 32, 0);
+            Access("C0000000/0 C0000000/0 80000000/0", 1, 0, 32, 5, 0);
+            Access("C0000000/0 C0000000/0 C0000000/0 C0000000/0", 2, 0, 32, 2, 32, 0);
+            var busy = new[] { 32 }.Concat(Enumerable.Repeat(new[] { 2, 32 }, 12).SelectMany(pair => pair)).ToArray();
+            var shared = string.Concat(Enumerable.Repeat("C0000000/0 ", busy.Length)) + "C0000000/3";
+            Access(shared, 12, 0, busy.Concat(new[] { 0 }).ToArray());
+            Access(shared, 12, 5, busy.Concat(new[] { 5 }).ToArray());
+            Console.WriteLine("Device names and access passed."); return 0;
+        }
         catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
     }
 }

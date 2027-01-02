@@ -156,10 +156,11 @@ class SeatInput
 
     void Hold()
     {
-        using (var file = HidDevice.Open(part, p => SeatLink.Ask("restart " + p), Note)) using (var done = new ManualResetEvent(false))
+        bool writable;
+        using (var file = HidDevice.Open(part, p => SeatLink.Ask("restart " + p), Note, out writable)) using (var done = new ManualResetEvent(false))
         {
             var meaning = new Meaning(file); var room = Marshal.AllocHGlobal(32 + meaning.Size); Action<int> shine = flags => Note("lights " + flags + (meaning.Light(flags) ? "" : " refused " + Marshal.GetLastWin32Error()));
-            Func<byte[], int> x = meaning.Axis(X), y = meaning.Axis(Y); Wheel wheel = new Wheel(meaning, Up), pan = new Wheel(meaning, Side); var lamps = meaning.HasLamps;
+            Func<byte[], int> x = meaning.Axis(X), y = meaning.Axis(Y); Wheel wheel = new Wheel(meaning, Up), pan = new Wheel(meaning, Side); var lamps = writable && meaning.HasLamps;
             const uint TooManyKeys = 0x70001; var pressed = new Dictionary<byte, HashSet<uint>>(); Note("holding " + part + ", " + meaning.Kind + ", report " + meaning.Size + " bytes" + (lamps ? ", lights" : "")); if (lamps) Locks.Join(shine);
             try
             {

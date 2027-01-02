@@ -29,6 +29,7 @@ Starting input and picture = Spouštím vstup a obraz
 Connection lost, going back = Spojení ztraceno, obnovuji
 the session ended by itself = relace sama skončila
 the connection keeps dropping = spojení neustále vypadává
+Switch this controller off and on again: {0} = Vypněte a znovu zapněte tento ovladač: {0}
 
 {0}: the connection to the seat was lost = {0}: spojení s druhým místem se ztratilo
 {0} within {1} s = {0} (čekání {1} s)
@@ -56,6 +57,7 @@ Sound = Zvuk
 Microphone = Mikrofon
 Mouse = Myš
 Keyboard = Klávesnice
+Controller = Ovladač
 Windows account = Účet Windows
 Password = Heslo
 Install = Nainstalovat

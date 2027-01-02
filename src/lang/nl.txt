@@ -29,6 +29,7 @@ Starting input and picture = Invoer en beeld starten
 Connection lost, going back = Verbinding verbroken, wordt hersteld
 the session ended by itself = de sessie is vanzelf beëindigd
 the connection keeps dropping = de verbinding valt steeds weg
+Switch this controller off and on again: {0} = Zet deze controller uit en weer aan: {0}
 
 {0}: the connection to the seat was lost = {0}: de verbinding met de tweede werkplek is verbroken
 {0} within {1} s = {0} ({1} s gewacht)
@@ -56,6 +57,7 @@ Sound = Geluid
 Microphone = Microfoon
 Mouse = Muis
 Keyboard = Toetsenbord
+Controller = Controller
 Windows account = Windows-account
 Password = Wachtwoord
 Install = Installeren

@@ -9,7 +9,7 @@ using System.Windows;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-enum Kind { Monitor, Mouse, Keyboard, Sound, Microphone }
+enum Kind { Monitor, Mouse, Keyboard, Controller, Sound, Microphone }
 
 // One card of the window. Id tells it from the others while the window is open, Value goes to the settings.
 class Thing
@@ -19,7 +19,7 @@ class Thing
 
 static class Hardware
 {
-    public static IEnumerable<string> Listed() { return Monitors().Concat(Inputs(new Dictionary<IntPtr, string>())).Concat(Sounds(false)).Concat(Sounds(true)).Select(t => t.Kind + "\t" + t.Value + "\t" + t.Title + (t.Kind == Kind.Monitor ? "\t" + t.At.Width + "x" + t.At.Height + " at " + t.At.X + "," + t.At.Y + " scale " + t.Scale : "")); }
+    public static IEnumerable<string> Listed() { return Monitors().Concat(Inputs(new Dictionary<IntPtr, string>())).Concat(Controllers()).Concat(Sounds(false)).Concat(Sounds(true)).Select(t => t.Kind + "\t" + t.Value + "\t" + t.Title + (t.Kind == Kind.Monitor ? "\t" + t.At.Width + "x" + t.At.Height + " at " + t.At.X + "," + t.At.Y + " scale " + t.Scale : "")); }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Display { public int Size; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Text; public int Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key; }
     [StructLayout(LayoutKind.Sequential)] struct Input { public IntPtr Device; public int Type; }
@@ -78,6 +78,18 @@ static class Hardware
         }).OrderBy(t => t.Title).ToList();
     }
 
+    public static List<Thing> Controllers()
+    {
+        var pads = HidDevice.Pads();
+
+        return pads.GroupBy(p => p.Value, p => p.Key).Select(g =>
+        {
+            var id = g.Key; var air = id.StartsWith("bluetooth:"); var title = air ? HidDevice.Title(id) : g.Select(p => ProductName(HidDevice.Door(p))).FirstOrDefault(t => t != "");
+
+            return new Thing { Kind = Kind.Controller, Id = id, Value = HidDevice.Shortest(id, pads.Values), Title = string.IsNullOrEmpty(title) ? "Controller" : title, Note = air ? "Bluetooth" : id.Split('@')[0] };
+        }).OrderBy(t => t.Title).ToList();
+    }
+
     public static Thing Other(Thing t, Kind kind) { return new Thing { Kind = kind, Id = t.Id, Value = t.Value, Title = t.Title, Note = t.Note, Seat = t.Seat, Off = t.Off, Late = true }; }
 
     // A touchpad or a keyboard of a laptop stays with the owner. Windows also lists such devices that are not there, so it gets a card only when it is touched.
@@ -109,6 +121,7 @@ static class Chosen
         foreach (var m in Screens(settings)) yield return new KeyValuePair<Kind, string>(Kind.Monitor, Text(m, "monitor"));
         var devices = Texts(settings, "devices"); for (int i = 0; i < devices.Length; i++) yield return new KeyValuePair<Kind, string>(i == 0 ? Kind.Mouse : Kind.Keyboard, devices[i]);
         foreach (var s in Texts(settings, "sound")) yield return new KeyValuePair<Kind, string>(Kind.Sound, s == "" ? SoundDevice.Usual() : s);
+        foreach (var c in Texts(settings, "controllers")) yield return new KeyValuePair<Kind, string>(Kind.Controller, c);
         yield return new KeyValuePair<Kind, string>(Kind.Microphone, Text(settings, "mic"));
     }
 
@@ -119,7 +132,7 @@ static class Chosen
             var input = s.Key == Kind.Mouse || s.Key == Kind.Keyboard; var mine = all.Where(t => (input ? t.Kind == Kind.Mouse || t.Kind == Kind.Keyboard : t.Kind == s.Key) && !t.Fixed && t.Is(s.Value)).ToList();
             if (mine.Count == 0) { mine.Add(new Thing { Kind = s.Key, Id = s.Value, Value = s.Value, Title = s.Value, Off = true, At = new Int32Rect(SystemInformation.VirtualScreen.Right, 0, 1920, 1080) }); all.AddRange(mine); }
             if (Text(settings, "switch") == null && s.Key == Kind.Mouse && Texts(settings, "devices").Length == 1 && mine.Count == 1) { mine.Add(Hardware.Other(mine[0], mine[0].Kind == Kind.Mouse ? Kind.Keyboard : Kind.Mouse)); all.Add(mine[1]); }
-            foreach (var t in mine) { t.Seat = true; t.Value = input || s.Key == Kind.Monitor ? s.Value : t.Value; }
+            foreach (var t in mine) { t.Seat = true; t.Value = input || s.Key == Kind.Controller || s.Key == Kind.Monitor ? s.Value : t.Value; }
         }
         var main = Text(settings, "monitor"); foreach (var t in all.Where(t => t.Kind == Kind.Monitor && t.Seat)) t.Main = t.Value == main;
     }
@@ -136,5 +149,6 @@ static class Chosen
         foreach (var v in now[0]) settings[v.Key] = v.Value; if (now.Count > 1) settings["more"] = now.Skip(1).ToArray(); else settings.Remove("more");
         var sounds = seat.Where(t => t.Kind == Kind.Sound).Select(t => t.Value).ToArray(); settings["sound"] = sounds.Length == 1 ? (object)sounds[0] : sounds; settings["mic"] = seat.Where(t => t.Kind == Kind.Microphone).Select(t => t.Value).FirstOrDefault() ?? "";
         settings["devices"] = seat.Where(t => t.Kind == Kind.Mouse || t.Kind == Kind.Keyboard).OrderBy(t => t.Kind).Select(t => t.Value).Distinct().ToArray();
+        var pads = all.Where(t => t.Kind == Kind.Controller).ToList(); settings["controllers"] = pads.Where(t => t.Seat).Select(t => pads.Count(o => HidDevice.Is(t.Value, o.Id)) > 1 ? t.Id : t.Value).Distinct().ToArray();
     }
 }

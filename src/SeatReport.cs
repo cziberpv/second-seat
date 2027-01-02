@@ -80,11 +80,13 @@ static class SeatReport
         using (var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(f)) { var all = r.ReadToEnd().TrimEnd().Split('\n'); return all.Skip(Math.Max(0, all.Length - lines)).ToArray(); }
     }
 
-    static string Nameless(string text)
+    internal static string Nameless(string text)
     {
         string other; try { other = Files.Config().user; } catch (Exception) { other = null; }
         foreach (var name in new[] { new[] { other, "<second person>" }, new[] { Environment.UserName, "<owner>" }, new[] { Environment.MachineName, "<PC>" } }) if (!string.IsNullOrEmpty(name[0])) text = Regex.Replace(text, @"(?<!\w)" + Regex.Escape(name[0]) + @"(?!\w)", name[1], RegexOptions.IgnoreCase);
         // Twelve digits are a Bluetooth address, unless a dash stands before them: that is the end of a GUID.
-        return Regex.Replace(text, @"(?<![0-9a-f-])[0-9a-f]{12}(?![0-9a-f])", "<address>", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"(?<![0-9a-f-])[0-9a-f]{12}(?![0-9a-f])", "<address>", RegexOptions.IgnoreCase);
+
+        return Regex.Replace(text, @"(?<=\b[0-9a-f]{4}:[0-9a-f]{4}@|\bUSB\\VID_[0-9a-f]{4}&PID_[0-9a-f]{4}\\)[^&\\\s"",]+(?![^\s"",])", "<serial>", RegexOptions.IgnoreCase);
     }
 }

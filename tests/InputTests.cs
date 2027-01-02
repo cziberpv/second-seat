@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
@@ -60,10 +61,30 @@ static class InputTests
         }
     }
 
+    static void Controllers()
+    {
+        const string Xbox = "bluetooth:F0F1F2F3F4FB", DualSense = "bluetooth:34885D0A1B2D", Cable = "054C:0CE6@5&1&0&3", Twin = "054C:0CE6@5&1&0&4";
+        Same(Xbox, HidDevice.Name(new[] { @"BTHLEDevice\{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&02045e_PID&0b13_REV&0509_f0f1f2f3f4fb\c&1c680cd&0&0016", @"BTHLE\Dev_f0f1f2f3f4fb\b&2b36e2f&0&f0f1f2f3f4fb" }));
+        Same(DualSense, HidDevice.Name(new[] { @"BTHENUM\{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&0ce6\b&8b3d9ee&0&34885D0A1B2D_C00000000" }));
+        Same("054C:0CE6", HidDevice.Shortest(Cable, new[] { Xbox, Cable, Cable })); Same(Cable, HidDevice.Shortest(Cable, new[] { Twin, Cable }));
+        Same(true, SeatPads.ForSeat(new[] { Xbox }, Xbox)); Same(false, SeatPads.ForSeat(new[] { Xbox }, DualSense)); Same(false, SeatPads.ForSeat(new string[0], Xbox)); Same(true, SeatPads.ForSeat(new[] { "054C:0CE6" }, Cable));
+        Same(true, HidDevice.Virtual(new[] { @"USB\VID_045E&PID_028E\1&79F5D87&0&01", @"ROOT\SYSTEM\0001", @"HTREE\ROOT\0" }));
+        Same(false, HidDevice.Virtual(new[] { @"BTHLE\DEV_F0F1F2F3F4FB\4&1&0&F0F1F2F3F4FB", @"BTH\MS_BTHLE\6&1&0&3", @"USB\VID_0A12&PID_0001\5&2&0&7", @"USB\ROOT_HUB30\4&1&0&0", @"PCI\VEN_1022&DEV_15B6\4&1&0&0341", @"ACPI\PNP0A08\0", @"ACPI_HAL\PNP0C08\0", @"ROOT\ACPI_HAL\0000", @"HTREE\ROOT\0" }));
+        const string Old = "D:P(A;;FA;;;SY)(A;;FA;;;S-1-5-21-1-2-3-1004)", Own = "D:P(A;;FA;;;SY)(A;;FR;;;WD)";
+        Same(null, SeatPads.Before("x", Old, Old).rule); Same(true, SeatPads.Before("x", Old, Old).live.Contains(";;;WD)")); Same(Own, SeatPads.Before("x", Own, Own).rule); Same(Own, SeatPads.Before("x", null, Own).live); Same(null, SeatPads.Before("x", null, null).live);
+        Same(null, SeatPads.Before("x", Old.Replace("D:P", "D:"), null).rule); Same(null, SeatPads.Before("x", Old.Replace("S-1-5-21-", "S-1-12-1-"), null).rule);
+        var two = new Dictionary<string, string> { { "a", Xbox }, { "b", DualSense } }; var looked = 0; foreach (var none in new[] { null, new string[0] }) new SeatPads(none, 0, 0).Share(() => ++looked > 0 ? two : null, (part, name) => looked++); Same(0, looked);
+        var kept = ""; new SeatPads(new[] { Xbox }, 0, 0).Share(() => two, (part, name) => kept += part); Same("ab", kept); Same("since", SeatPads.Advice("since"));
+        foreach (var other in new[] { null, "", "\0", "\0STORAGE\\Volume\\1", @"STORAGE\Volume\1", @"SCSI\Disk&Ven_A&Prod_B\1", @"HID\VID_0000&PID_0000\0&0&0&0000" }) Same(false, HidDevice.IsPad(other));
+        Same(@"cannot restart USB\VID_045E&PID_0B12\<serial>, codes 23 0", SeatReport.Nameless(@"cannot restart USB\VID_045E&PID_0B12\3039363031, codes 23 0")); Same(@"USB\VID_045E&PID_0B12\5&1&0&3 | OK", SeatReport.Nameless(@"USB\VID_045E&PID_0B12\5&1&0&3 | OK"));
+        Same("controller 054C:0CE6@<serial> for", SeatReport.Nameless("controller 054C:0CE6@0123456789ABCDEF0123456789AB for")); Same("[\"054C:0CE6@<serial>\",\"" + Cable + "\"]", SeatReport.Nameless("[\"054C:0CE6@SER-1.2\",\"" + Cable + "\"]")); Same(@"054C:0CE6@5\u00261\u00260\u00263", SeatReport.Nameless(@"054C:0CE6@5\u00261\u00260\u00263"));
+        Same("D:P(A;;FA;;;SY)(A;;0x1201bf;;;S-1-5-21-1-2-3-1004)", SeatPads.Only(new SecurityIdentifier("S-1-5-21-1-2-3-1004")));
+    }
+
     static int Main()
     {
         try {
-            Names();
+            Names(); Controllers();
             var config = new SeatConfig();
             Same(false, config.Absolute); Same(0, config.MouseKey);
             config.mouse = "absolute"; config.mouseSwitch = "Ctrl+Alt+F9";
@@ -90,7 +111,7 @@ static class InputTests
             var shared = string.Concat(Enumerable.Repeat("C0000000/0 ", busy.Length)) + "C0000000/3";
             Access(shared, 12, 0, busy.Concat(new[] { 0 }).ToArray());
             Access(shared, 12, 5, busy.Concat(new[] { 5 }).ToArray());
-            Console.WriteLine("Device names, access and mouse mode passed."); return 0;
+            Console.WriteLine("Device names, access, controllers and mouse mode passed."); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
     }

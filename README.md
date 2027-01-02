@@ -69,6 +69,7 @@ A tray icon opens and closes it. The program speaks the language of your Windows
 | Child sessions are enabled | Crash dumps for `svchost.exe`, kept in `ProgramData\Seat\crash` |
 | The seat's monitors are moved to touch yours only at a corner, so your mouse cannot wander there | The other user may unlock a remote session (`SeRemoteInteractiveLogonRight`); uninstalling does **not** take this one back |
 | The seat's keyboard and mouse use the UmPass driver, a part of Windows that does nothing | |
+| If the second seat has a controller of its own, each controller opens only for the person it belongs to. The old rights wait in `ProgramData\Seat\pads.json` | |
 
 ## What it does in practice
 
@@ -98,7 +99,11 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 - Bluetooth is experimental: it works with a virtual Bluetooth mouse and keyboard in a test machine, we have not tried real ones. A cable or their own USB receiver is the safe choice.
 - A mouse that shares a USB receiver with yours cannot move alone. Two identical keyboards or mice are told apart by their USB port: after moving the second person's one to another port, run the setup again.
 - A precision touchpad on the second person's keyboard does not move their cursor.
-- Of the input devices only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
+- A controller needs a card on the *Second seat* side to belong to that seat; all others then belong to you. Without one there, both seats hear every controller. Games that read it through Microsoft's GameInput may still hear the other person's.
+  Windows may refuse to restart a controller that one of its own services is using; we saw it with an Xbox controller. The other seat is shut out at once, but games in the right seat may not hear it yet. Then the tray icon asks you to switch it off and on. On an Xbox controller over Bluetooth, with the second seat open:
+  1. Hold the Xbox button for about six seconds, until its light goes out.
+  2. Press it again and wait until the light stays on. The controller now works in its own seat. Do this once after each opening of the second seat.
+  A controller on a cable and the same one on Bluetooth are two different devices here.
 - Not tested: Win+L, sleep. Other people's hardware: one report so far, [everything works](https://github.com/cziberpv/second-seat/pull/1).
 - The binaries are not signed, so Windows warns about an unknown publisher. Defender's machine learning sometimes takes them for a trojan: a small unsigned
   program that runs as SYSTEM and moves keyboards between drivers does look like one. On 31 December it began to quarantine the 0.1.3

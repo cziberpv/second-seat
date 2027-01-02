@@ -207,7 +207,8 @@ static class Setup
 
     public static void Remove()
     {
-        var owner = Account.AtTheScreen(); Quiet(); if (Installed) Run("sc.exe", "delete Seat");
+        var owner = Account.AtTheScreen(); Quiet(); SeatPads.Free(); if (Files.Pads().Count > 0) throw new Exception("Windows did not take back: " + string.Join(", ", Files.Pads().Select(p => p.part)));
+        if (Installed) Run("sc.exe", "delete Seat");
         bool ours; using (var k = Registry.LocalMachine.OpenSubKey(Dumps)) ours = k != null && (string)k.GetValue("DumpFolder") == Crash; if (ours) Registry.LocalMachine.DeleteSubKey(Dumps);
         using (var k = Registry.Users.OpenSubKey(owner.Value + Autostart, true)) if (k != null) k.DeleteValue("Seat", false); Registry.Users.DeleteSubKey(owner.Value + Lang.Saved, false); Shortcut.Remove(owner); Registry.LocalMachine.DeleteSubKey(Programs, false); StepOut();
         foreach (var folder in new[] { Bin, Files.Data }) if (Directory.Exists(folder)) Patiently(() => Directory.Delete(folder, true));

@@ -29,6 +29,7 @@ Starting input and picture = 正在启动输入和画面
 Connection lost, going back = 连接中断，正在恢复
 the session ended by itself = 会话自行结束
 the connection keeps dropping = 连接反复中断
+Switch this controller off and on again: {0} = 请关闭并重新打开此手柄: {0}
 
 {0}: the connection to the seat was lost = {0}：与第二席位的连接已断开
 {0} within {1} s = {0}（已等待 {1} 秒）
@@ -56,6 +57,7 @@ Sound = 声音
 Microphone = 麦克风
 Mouse = 鼠标
 Keyboard = 键盘
+Controller = 手柄
 Windows account = Windows 帐户
 Password = 密码
 Install = 安装

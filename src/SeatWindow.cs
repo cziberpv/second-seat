@@ -43,6 +43,7 @@ class SeatWindow : Window
         { Kind.Monitor, "M 4,4 H 20 A 2,2 0 0 1 22,6 V 15 A 2,2 0 0 1 20,17 H 4 A 2,2 0 0 1 2,15 V 6 A 2,2 0 0 1 4,4 Z M 8,21 H 16 M 12,17 V 21" },
         { Kind.Mouse, "M 12,2 A 6,6 0 0 1 18,8 V 16 A 6,6 0 0 1 6,16 V 8 A 6,6 0 0 1 12,2 Z M 12,6 V 10" },
         { Kind.Keyboard, "M 4,6 H 20 A 2,2 0 0 1 22,8 V 16 A 2,2 0 0 1 20,18 H 4 A 2,2 0 0 1 2,16 V 8 A 2,2 0 0 1 4,6 Z M 6,10 H 6.01 M 10,10 H 10.01 M 14,10 H 14.01 M 18,10 H 18.01 M 8,14 H 16" },
+        { Kind.Controller, "M 7,6 H 17 A 4,4 0 0 1 21,9.5 L 22,16 A 2.8,2.8 0 0 1 17,18 L 15,15.5 H 9 L 7,18 A 2.8,2.8 0 0 1 2,16 L 3,9.5 A 4,4 0 0 1 7,6 Z M 6.5,11 H 10.5 M 8.5,9 V 13 M 15,12 H 15.01 M 17.5,10 H 17.51" },
         { Kind.Sound, "M 4,15 V 12 A 8,8 0 0 1 20,12 V 15 M 4,14 H 5 A 2,2 0 0 1 7,16 V 19 A 2,2 0 0 1 5,21 H 4 A 2,2 0 0 1 2,19 V 16 A 2,2 0 0 1 4,14 Z M 19,14 H 20 A 2,2 0 0 1 22,16 V 19 A 2,2 0 0 1 20,21 H 19 A 2,2 0 0 1 17,19 V 16 A 2,2 0 0 1 19,14 Z" },
         { Kind.Microphone, "M 12,2 A 3,3 0 0 1 15,5 V 11 A 3,3 0 0 1 9,11 V 5 A 3,3 0 0 1 12,2 Z M 5,11 A 7,7 0 0 0 19,11 M 12,18 V 22 M 8,22 H 16" } };
     const string Person = "M 12,3 A 4.5,4.5 0 0 1 12,12 A 4.5,4.5 0 0 1 12,3 Z M 3.5,21 A 8.5,6.5 0 0 1 20.5,21", Star = "M 12,2 L 15,8.6 L 22,9.4 L 16.8,14.2 L 18.2,21.2 L 12,17.7 L 5.8,21.2 L 7.2,14.2 L 2,9.4 L 9,8.6 Z", PlaySign = "F0 M 12,0.5 A 11.5,11.5 0 1 1 11.99,0.5 Z M 9,6.5 L 18,12 L 9,17.5 Z",
@@ -89,7 +90,7 @@ class SeatWindow : Window
 
     void Scan()
     {
-        var was = things; things = Hardware.Monitors().Concat(Hardware.Inputs(owners)).Concat(Hardware.Sounds(false)).Concat(Hardware.Sounds(true)).ToList(); things.AddRange(was.Where(t => t.Late && (t.Fixed || things.Any(o => o.Id == t.Id))));
+        var was = things; things = Hardware.Monitors().Concat(Hardware.Inputs(owners)).Concat(Hardware.Controllers()).Concat(Hardware.Sounds(false)).Concat(Hardware.Sounds(true)).ToList(); things.AddRange(was.Where(t => t.Late && (t.Fixed || things.Any(o => o.Id == t.Id))));
         foreach (var t in things) { var old = was.FirstOrDefault(o => o.Kind == t.Kind && o.Id == t.Id); if (old != null) { t.Seat = old.Seat; t.Main = old.Main; t.Value = old.Value; } }
         foreach (var gone in was.Where(o => o.Seat && !things.Any(t => t.Kind == o.Kind && t.Id == o.Id))) { var back = things.Where(t => t.Kind == gone.Kind && !t.Fixed && t.Is(gone.Value)).ToList(); if (back.Count == 0) { gone.Off = true; gone.Sound = null; gone.Screen = null; things.Add(gone); } foreach (var t in back) { t.Seat = true; t.Main = gone.Main; } }
     }

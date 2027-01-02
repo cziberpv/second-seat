@@ -29,6 +29,7 @@ Starting input and picture = Đang khởi động nhập liệu và hình ảnh
 Connection lost, going back = Mất kết nối, đang khôi phục
 the session ended by itself = phiên đã tự kết thúc
 the connection keeps dropping = kết nối liên tục bị ngắt
+Switch this controller off and on again: {0} = Tắt rồi bật lại tay cầm này: {0}
 
 {0}: the connection to the seat was lost = {0}: đã mất kết nối với chỗ thứ hai
 {0} within {1} s = {0} (đã chờ {1} giây)
@@ -56,6 +57,7 @@ Sound = Âm thanh
 Microphone = Micrô
 Mouse = Chuột
 Keyboard = Bàn phím
+Controller = Tay cầm
 Windows account = Tài khoản Windows
 Password = Mật khẩu
 Install = Cài đặt

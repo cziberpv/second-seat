@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Linq;
 using System.IO.Pipes;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -73,11 +74,11 @@ class SeatTray : ApplicationContext
 
     void Show(Phase now, string text)
     {
-        var fell = now == Phase.Failed && phase != Phase.Failed && known; phase = now; detail = text;
+        var fell = now == Phase.Failed && phase != Phase.Failed && known; var said = text.Split(new[] { '|' }, 2); phase = now; detail = said[0];
         Words();
         act.Enabled = now != Phase.Closing; setup.Enabled = now == Phase.Closed || now == Phase.Failed;
         blink.Enabled = now == Phase.Opening || now == Phase.Closing; lit = true; Draw();
-        if (fell) icon.ShowBalloonTip(15000, "Second seat", Lang.Of(detail), ToolTipIcon.Warning);
+        if (fell || said.Length > 1) icon.ShowBalloonTip(15000, "Second seat", string.Join("\r\n", said.Skip(fell ? 0 : 1).Select(Lang.Of)), fell ? ToolTipIcon.Warning : ToolTipIcon.Info);
     }
 
     // Another process chooses the language, the settings window.

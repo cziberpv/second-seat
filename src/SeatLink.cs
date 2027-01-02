@@ -40,7 +40,7 @@ static class SeatLink
         while (why == NobodyListens && patience.Elapsed.TotalSeconds < 20 && Pause(500));
         if (why != 0) { Ask("error Windows did not let " + seat["user"] + " in, code " + why.ToString("x8")); return; }
 
-        new Thread(() => { try { string line; while ((line = from.ReadLine()) != null) if (line == "unlock") Unlock((string)seat["password"]); else Obey(line, logs); } catch (IOException) { } Environment.Exit(0); }) { IsBackground = true }.Start();
+        new Thread(() => { try { string line; while ((line = from.ReadLine()) != null) if (line == "unlock") Unlock((string)seat["password"]); else Obey(line, logs, (string)seat["switch"]); } catch (IOException) { } Environment.Exit(0); }) { IsBackground = true }.Start();
         new Thread(() => { uint? id; while ((id = Child()) == null) Thread.Sleep(100); Ask("session " + id); }) { IsBackground = true }.Start();
         LinkRun(); Ask("lost");
     }
@@ -54,10 +54,10 @@ static class SeatLink
         tap(Space); Thread.Sleep(1200); LinkKey(Control, 1, 0); tap(A); LinkKey(Control, 0, 0); tap(Backspace); LinkType(password); tap(Enter);
     }
 
-    static void Obey(string line, string logs)
+    static void Obey(string line, string logs, string shortcut)
     {
         var word = line.Split(' ');
-        if (word[0] == "parts") { Locks.Start(); foreach (var part in word.Skip(1)) new SeatInput(part, Path.Combine(logs, "input-" + Regex.Replace(part, "[^0-9A-Za-z]+", "-") + ".log")); }
+        if (word[0] == "parts") { Locks.Start(); if (shortcut != "") SeatSwitch.Start(shortcut); foreach (var part in word.Skip(1).Where(p => p != "")) new SeatInput(part, Path.Combine(logs, "input-" + Regex.Replace(part, "[^0-9A-Za-z]+", "-") + ".log")); }
         else if (word[0] == "see") LinkSee(Path.Combine(logs, "see.bmp"));
         else if (word[0] == "stir") new Thread(() => Rehearsal.Stir(int.Parse(word[1]))) { Priority = ThreadPriority.Highest }.Start();
         else if (word[0] == "rehearse") new Thread(() => Rehearsal.Play(Path.Combine(logs, "rehearsal.log"))) { Priority = ThreadPriority.Highest }.Start();

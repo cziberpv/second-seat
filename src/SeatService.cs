@@ -21,7 +21,7 @@ class SeatScreen
 }
 class SeatConfig : SeatScreen
 {
-    public string user, mic, hold; public object sound; public SeatScreen[] more = new SeatScreen[0]; public SeatScreen[] Screens { get { return new SeatScreen[] { this }.Concat(more).ToArray(); } }
+    public string user, mic, hold, @switch; public object sound; public SeatScreen[] more = new SeatScreen[0]; public SeatScreen[] Screens { get { return new SeatScreen[] { this }.Concat(more).ToArray(); } }
     public string[] Sounds { get { return sound is System.Collections.IEnumerable && !(sound is string) ? ((System.Collections.IEnumerable)sound).Cast<string>().ToArray() : new[] { (string)sound ?? "" }; } }
     public string tune = ""; public string[] devices, games; public bool OwnSound { get { return !Regex.IsMatch(tune ?? "", @"\bear=0\b"); } }
 }
@@ -65,7 +65,7 @@ class Link
 
     public void Connect(SeatConfig seat, string password)
     {
-        to.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "user", seat.user }, { "password", password }, { "size", seat.size }, { "scale", seat.scale }, { "sound", seat.Sounds.FirstOrDefault() ?? "" }, { "mic", seat.mic ?? "" }, { "tune", seat.tune ?? "" } }));
+        to.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "user", seat.user }, { "password", password }, { "size", seat.size }, { "scale", seat.scale }, { "sound", seat.Sounds.FirstOrDefault() ?? "" }, { "mic", seat.mic ?? "" }, { "tune", seat.tune ?? "" }, { "switch", seat.@switch ?? "" } }));
         new Thread(() =>
         {
             try
@@ -74,6 +74,7 @@ class Link
                     if (line.StartsWith("session ")) Interlocked.Exchange(ref session, long.Parse(line.Substring(8)));
                     else if (line.StartsWith("error ")) problem = line.Substring(6);
                     else if (line.StartsWith("restart ")) Restart(line.Substring(8));
+                    else if (line.StartsWith("note ")) Files.Note(line.Substring(5));
                     else if (line.StartsWith("lost")) lost = true;
             }
             catch (IOException) { } catch (ObjectDisposedException) { }

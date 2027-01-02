@@ -160,11 +160,15 @@ Tried in test machines on Windows 11 Home and Pro with two clients at the sign-i
   Normally only one desktop is live, so nobody notices. With a second seat the two desktops overwrite each other's answer.
 - Microsoft's GameInput, which games built with the Xbox tools can use, believes it. Its library reads the mouse inside the game, in the game's own session, and hears it all the time.
   But its service compares the game's process id with that one focus, and mutes every other game. So a click in one seat silences the GameInput mouse in the other until the focus changes there.
-  Raw input, DirectInput and the cursor are not affected. Seen with GameInput 0.2309 and 4.1.327 on Windows 11 Home 26300.10251.
+  Raw input, DirectInput and the cursor are not affected. Seen with the GameInput 4.1.327 runtime on Windows 11 Home and Pro 26300.10251, with programs built for it and for the older 0.2309.
 - GameInput has its own switch for this, input in the background: `BackgroundInput` = 1 (DWORD) in `HKLM\SOFTWARE\Microsoft\GameInputRedist` for every program, or in `...\GameInputRedist\Exe\<name.exe>` for one.
   With it the mouse works in both seats, whoever has the focus. The list with `steam.exe` in `HKLM\SOFTWARE\Microsoft\GameInput` is another thing and did not help.
 - The price: a game hears the mouse while another window of the same seat is in front.
 - We set it while the seat is open, if GameInput is installed, and put it back after.
+- All of the above needs Microsoft's newer runtime (`winget install Microsoft.GameInput`). The GameInput 0.2309 that comes with Windows sees only mice plugged into the PC, so in the second seat it has no mouse at all.
+  It can also fail to start there: its service makes one helper per session, and only for sessions that begin while it is running. Normally the first game starts it, which is too late for an open seat: `GameInputCreate` waits 5 s and returns `d0000034`.
+- Roblox from roblox.com asks GameInput for gamepads only. It reads the mouse through raw input and window messages. It closes itself in a virtual machine, so it can only be tried on a real PC.
+- A click in the second seat reaches a window with the same events as in the first. Two things differ in raw input: `usFlags` is 2 (`MOUSE_VIRTUAL_DESKTOP`) with relative movement, where an ordinary mouse gives 0, and the device has an empty name.
 - A game reads the switch once, when it starts. One that was running before the seat was opened stays mute after a click in the other seat, and restarting the GameInput service does not help. It has to be started again.
 - A gamepad belongs to nobody. With an Xbox One pad, XInput hears it in both seats, whatever is in front. GameInput and Windows.Gaming.Input hear it only in the window that got the focus last on the whole PC;
   what the switch does to them is not tested.

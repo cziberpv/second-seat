@@ -29,6 +29,7 @@ Starting input and picture = 入力と画面を開始しています
 Connection lost, going back = 接続が切れました。復帰しています
 the session ended by itself = セッションが自然に終了しました
 the connection keeps dropping = 接続が何度も切れます
+Switch this controller off and on again: {0} = このコントローラーの電源を入れ直してください: {0}
 
 {0}: the connection to the seat was lost = {0}: 2人目の席との接続が切れました
 {0} within {1} s = {0} ({1} 秒待機)
@@ -56,6 +57,7 @@ Sound = サウンド
 Microphone = マイク
 Mouse = マウス
 Keyboard = キーボード
+Controller = コントローラー
 Windows account = Windows アカウント
 Password = パスワード
 Install = インストール

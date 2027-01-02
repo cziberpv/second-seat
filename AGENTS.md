@@ -93,6 +93,7 @@ Start-Process "$PWD\SecondSeatSetup.exe" /list -Verb RunAs -Wait; Get-Content "$
 | `size`, `scale` | The seat's resolution and desktop scale in percent. The listed ones are what the monitor has now |
 | `devices` | `vid:pid` of the seat's keyboard and mouse, each must match exactly one connected device. For one of two identical devices add `@` and the last part of its USB `InstanceId`: `046D:C534@5&1A2B3C&0&3`. On Bluetooth: `bluetooth:` and the 12 digits of the address |
 | `more` | Optional: the other monitors of the seat, a list of `{"monitor": "…", "size": "1920x1080", "scale": 100, "at": "2560,0"}`. `at` is the top left corner in pixels, counted from that of the main one. The second person cannot move them in their Settings: what is here comes back on every open |
+| `controllers` | Optional: the seat's game controllers, named like `devices`. While the seat is open they open only for the second account, and all others only for the first. Empty or absent: both seats hear all of them |
 | `sound` | A unique part of the output's name, or a list of them: `["Headphones", "Speakers"]`. Empty: the default output of the PC. `[]`: no sound. For outputs with the same name the list gives an identifier, it works too |
 | `mic` | Optional: a unique part of the microphone's name. Empty or absent: no microphone in the seat |
 | `switch` | Optional: a shortcut such as `Ctrl+Alt+F10` that sends the owner's mouse and keyboard to the seat and back. With it `devices` may be empty or hold only one of the two |
@@ -166,6 +167,7 @@ without the account names and the name of the PC. Read it and ask the person bef
 | `HidDevice.cs` | Finding the HID parts of a mouse or keyboard, taking them away from Windows and giving them back |
 | `SeatInput.cs` | HID reports to RDP input |
 | `SeatSwitch.cs` | The shortcut that sends the owner's mouse and keyboard to the seat and back |
+| `SeatPads.cs` | Which person may open which game controller |
 | `seatview.cpp` | `send` and `show`: the picture, one process per monitor |
 | `seatscreens.cpp` | `apart` and `back`: the monitor layout of the PC. Inside the seat: asking its display driver for more monitors |
 | `seatsound.cpp` | `hear` and `speak`: the sound |
@@ -181,4 +183,4 @@ without the account names and the name of the PC. Read it and ask the person bef
 | `tests\input.cmd` | Checks the names of USB and Bluetooth devices. Needs neither the service nor a keyboard |
 | `tests\lang.cmd` | Checks the translations: every English sentence in them must still exist in the program |
 
-Whatever the program changes in Windows goes into `changed.json` **before** it is changed. That is what makes it safe to crash. Keep it that way.
+Whatever the program changes in Windows goes into `changed.json`, and the rights of controllers into `pads.json`, **before** it is changed. That is what makes it safe to crash. Keep it that way.

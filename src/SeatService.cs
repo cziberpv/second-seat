@@ -32,7 +32,7 @@ class SeatConfig : SeatScreen
             return more.Length == 0 && ((key >> 16) & 3) != 0 && key != SeatSwitch.Chord(@switch) ? key : 0;
         }
     }
-    public string tune = ""; public string[] devices, games; public bool OwnSound { get { return !Regex.IsMatch(tune ?? "", @"\bear=0\b"); } }
+    public string tune = ""; public string[] devices, games, controllers; public bool OwnSound { get { return !Regex.IsMatch(tune ?? "", @"\bear=0\b"); } }
 }
 class Setting { public string path, name; public int? value; }
 class Changed { public List<string> parts = new List<string>(); public List<Setting> settings = new List<Setting>(); public bool children; public int boot; public uint session, owner; }
@@ -40,7 +40,7 @@ class Changed { public List<string> parts = new List<string>(); public List<Sett
 static class Files
 {
     public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Seat"), Log = Path.Combine(Data, "log"), Bin = AppDomain.CurrentDomain.BaseDirectory;
-    static readonly string changed = Path.Combine(Data, "changed.json");
+    static readonly string changed = Path.Combine(Data, "changed.json"), pads = Path.Combine(Data, "pads.json");
     static readonly JavaScriptSerializer json = new JavaScriptSerializer();
 
     public static SeatConfig Config() { return json.Deserialize<SeatConfig>(File.ReadAllText(Path.Combine(Data, "seat.json"))); }
@@ -48,11 +48,20 @@ static class Files
     public static Changed Changed() { return File.Exists(changed) ? json.Deserialize<Changed>(File.ReadAllText(changed)) : null; }
     public static void Forget() { File.Delete(changed); }
 
-    public static void Remember(Changed what)
+    public static void Remember(Changed what) { Save(changed, what); }
+    public static List<HeldPad> Pads()
     {
-        var bytes = Encoding.UTF8.GetBytes(json.Serialize(what)); var fresh = changed + ".new";
+        if (!File.Exists(pads)) return new List<HeldPad>();
+        try { return json.Deserialize<List<HeldPad>>(File.ReadAllText(pads)); } catch (ArgumentException) { throw new InvalidDataException(pads + " is damaged"); }
+    }
+
+    public static void Remember(List<HeldPad> held) { if (held.Count == 0) File.Delete(pads); else Save(pads, held); }
+
+    static void Save(string file, object what)
+    {
+        var bytes = Encoding.UTF8.GetBytes(json.Serialize(what)); var fresh = file + ".new";
         using (var f = File.Create(fresh)) { f.Write(bytes, 0, bytes.Length); f.Flush(true); }
-        if (File.Exists(changed)) File.Replace(fresh, changed, null); else File.Move(fresh, changed);
+        if (File.Exists(file)) File.Replace(fresh, file, null); else File.Move(fresh, file);
     }
 
     public static void Note(string text) { lock (json) File.AppendAllText(Path.Combine(Data, "service.log"), DateTime.Now.ToString("dd.MM HH:mm:ss.fff ") + text + "\r\n"); }
@@ -129,7 +138,7 @@ class Seat
     static readonly Setting[] Wanted = { new Setting { path = Frames, name = "DWMFRAMEINTERVAL", value = 15 }, new Setting { path = Prompts, name = "PromptOnSecureDesktop", value = 0 }, new Setting { path = GameInput, name = "BackgroundInput", value = 1 } };
 
     readonly Board board; readonly AutoResetEvent wake = new AutoResetEvent(false); readonly List<Kept> kept = new List<Kept>();
-    volatile string asked; volatile bool stopping; uint owner, inside; Link link; string mouseCommand; bool open; DateTime returned, knocked; int knocks;
+    volatile string asked; volatile bool stopping; uint owner, inside; Link link; string mouseCommand, since; SeatPads pads; bool open; DateTime returned, knocked; int knocks;
 
     public Seat(Board board) { this.board = board; }
 
@@ -144,7 +153,7 @@ class Seat
 
     public void Run()
     {
-        Guard(() => { foreach (var name in new[] { "SeatInput", "seatview" }) foreach (var p in Process.GetProcessesByName(name)) p.Kill(); Restore(); });
+        Guard(() => { foreach (var name in new[] { "SeatInput", "seatview" }) foreach (var p in Process.GetProcessesByName(name)) p.Kill(); Restore(); board.Show(Phase.Closed, SeatPads.Advice("")); });
         while (!stopping)
         {
             wake.WaitOne(500); var now = asked; asked = null;
@@ -163,8 +172,7 @@ class Seat
         catch (Exception e)
         {
             var cancelled = e is OperationCanceledException; Files.Note(cancelled ? "cancelled" : "FAILED " + e); var text = cancelled ? "" : e.Message;
-            try { Close(text); } catch (Exception worse) { Files.Note("FAILED to close: " + worse); text = worse.Message; }
-            board.Show(text == "" ? Phase.Closed : Phase.Failed, text);
+            try { Close(text, text == "" ? Phase.Closed : Phase.Failed); } catch (Exception worse) { Files.Note("FAILED to close: " + worse); board.Show(Phase.Failed, SeatPads.Advice(worse.Message)); }
         }
     }
 
@@ -185,7 +193,7 @@ class Seat
 
     void Open()
     {
-        Step("Looking for the monitor"); if (Files.Changed() != null) Restore();
+        Step("Looking for the monitor"); Restore();
         var seat = Files.Config(); var who = (SecurityIdentifier)new NTAccount(Environment.MachineName, seat.user).Translate(typeof(SecurityIdentifier));
         foreach (var old in Directory.GetFiles(Files.Log, "*.log")) File.Delete(old);
         link = new Link(owner);
@@ -212,6 +220,7 @@ class Seat
             Thread.Sleep(1000); // its parts appear one by one
         }
         Step("Taking the mouse and keyboard"); changed.parts = seat.devices.SelectMany(HidDevice.Parts).Distinct().ToList(); Files.Remember(changed); foreach (var p in changed.parts) HidDevice.Take(p);
+        pads = new SeatPads(seat.controllers, owner, inside); pads.Share();
         Step("Starting input and picture");
         int key = seat.MouseKey; mouseCommand = null;
         if (key != 0)
@@ -231,7 +240,7 @@ class Seat
             kept.Add(new Kept(owner, "seatview.exe", "speak \"" + Path.Combine(Files.Log, "speak.log") + "\" " + Forever + string.Concat(seat.Sounds.Select(s => " \"" + s + "\""))));
             kept.Add(new Kept(inside, "seatview.exe", "hear \"" + Path.Combine(Files.Log, "hear.log") + "\" " + Forever));
         }
-        open = true; Files.Note("open in session " + inside + " on " + string.Join(", ", screens.Select(s => s.monitor))); board.Show(Phase.Open, "since " + DateTime.Now.ToString("HH:mm"));
+        open = true; Files.Note("open in session " + inside + " on " + string.Join(", ", screens.Select(s => s.monitor))); board.Show(Phase.Open, since = "since " + DateTime.Now.ToString("HH:mm"));
     }
 
     void Test(string what)
@@ -242,7 +251,7 @@ class Seat
 
     void Check()
     {
-        if (!link.Lost) { foreach (var k in kept) k.Check(); Unlock(); return; }
+        if (!link.Lost) { foreach (var k in kept) k.Check(); Unlock(); pads.Share(); var said = SeatPads.Advice(since); if (said != since) board.Show(Phase.Open, said); return; }
         Files.Note("link lost"); var end = DateTime.UtcNow.AddSeconds(5); while (!Session.Disconnected(inside) && Session.User(inside) != null && DateTime.UtcNow < end) Thread.Sleep(100);
         if (!Session.Disconnected(inside)) Close("the session ended by itself"); else if (DateTime.UtcNow - returned < TimeSpan.FromMinutes(1)) Close("the connection keeps dropping"); else Return();
     }
@@ -270,15 +279,15 @@ class Seat
             catch (Exception e) { Files.Note("no way back yet: " + e.Message); if (DateTime.UtcNow > end) throw; Thread.Sleep(1000); }
         }
         if (link.Inside != inside) throw new Exception("The old session did not come back");
-        link.Input(Files.Changed().parts, mouseCommand); returned = DateTime.UtcNow; knocks = 0; Files.Note("back in session " + inside); board.Show(Phase.Open, "again since " + DateTime.Now.ToString("HH:mm"));
+        link.Input(Files.Changed().parts, mouseCommand); returned = DateTime.UtcNow; knocks = 0; Files.Note("back in session " + inside); board.Show(Phase.Open, since = "again since " + DateTime.Now.ToString("HH:mm"));
     }
 
-    void Close(string why)
+    void Close(string why, Phase now = Phase.Closed)
     {
         board.Show(Phase.Closing, ""); open = false;
         foreach (var k in kept) k.Kill(); kept.Clear();
         if (link != null) { link.Close(); link = null; }
-        Restore(); Files.Note("closed" + (why == "" ? "" : ": " + why)); board.Show(Phase.Closed, why);
+        Restore(); Files.Note("closed" + (why == "" ? "" : ": " + why)); board.Show(now, SeatPads.Advice(why));
     }
 
     static int Arrange(string what, uint owner, string monitors)
@@ -301,7 +310,7 @@ class Seat
 
     static void Restore()
     {
-        var was = Files.Changed(); if (was == null) return;
+        SeatPads.Free(); var was = Files.Changed(); if (was == null) return;
         if (was.session != 0 && was.boot == Boot() && Session.User(was.session) != null)
         {
             Session.LogOff(was.session); for (int i = 0; i < 200 && Session.User(was.session) != null; i++) Thread.Sleep(100);

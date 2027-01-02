@@ -29,6 +29,7 @@ Starting input and picture = Giriş ve görüntü başlatılıyor
 Connection lost, going back = Bağlantı koptu, yeniden kuruluyor
 the session ended by itself = oturum kendiliğinden sona erdi
 the connection keeps dropping = bağlantı sürekli kopuyor
+Switch this controller off and on again: {0} = Bu oyun kumandasını kapatıp yeniden açın: {0}
 
 {0}: the connection to the seat was lost = {0}: ikinci koltukla bağlantı koptu
 {0} within {1} s = {0} ({1} sn beklendi)
@@ -56,6 +57,7 @@ Sound = Ses
 Microphone = Mikrofon
 Mouse = Fare
 Keyboard = Klavye
+Controller = Oyun kumandası
 Windows account = Windows hesabı
 Password = Parola
 Install = Yükle

@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -32,6 +33,11 @@ static class HidDevice
     [DllImport("cfgmgr32", CharSet = CharSet.Unicode)] static extern int CM_Locate_DevNodeW(out uint node, string id, int flags);
     [DllImport("cfgmgr32")] static extern int CM_Get_Parent(out uint parent, uint node, int flags);
     [DllImport("cfgmgr32", CharSet = CharSet.Unicode)] static extern int CM_Get_Device_IDW(uint node, StringBuilder id, int size, int flags);
+    [DllImport("cfgmgr32", CharSet = CharSet.Unicode)] static extern int CM_Get_Device_Interface_List_SizeW(out int size, ref Guid kind, string id, int flags);
+    [DllImport("cfgmgr32", CharSet = CharSet.Unicode)] static extern int CM_Get_DevNode_Registry_PropertyW(uint node, int property, out int type, StringBuilder value, ref int size, int flags);
+    [DllImport("cfgmgr32", CharSet = CharSet.Unicode)] static extern int CM_Set_DevNode_Registry_PropertyW(uint node, int property, string value, int size, int flags);
+    [DllImport("advapi32", SetLastError = true)] static extern bool GetKernelObjectSecurity(SafeFileHandle what, int part, byte[] rule, int size, out int need);
+    [DllImport("advapi32", SetLastError = true)] static extern bool SetKernelObjectSecurity(SafeFileHandle what, int part, byte[] rule);
     [DllImport("cfgmgr32")] static extern int CM_Disable_DevNode(uint node, int flags);
     [DllImport("cfgmgr32")] static extern int CM_Enable_DevNode(uint node, int flags);
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFileW(string path, uint access, int share, IntPtr security, int how, uint flags, IntPtr template);
@@ -78,8 +84,74 @@ static class HidDevice
     public static string NameOf(string door)
     {
         var part = PartOf(door); var full = part == null ? null : Name(Above(part)); if (full == null) return null;
-        var model = full.Split('@')[0]; return Everything().Select(e => Name(Above(e))).Distinct().Count(n => Is(model, n)) > 1 ? full : model;
+
+        return Shortest(full, Everything().Select(e => Name(Above(e))));
     }
+
+    public static string Shortest(string full, IEnumerable<string> all) { var model = full.Split('@')[0]; return all.Distinct().Count(n => Is(model, n)) > 1 ? full : model; }
+
+    public static Dictionary<string, string> Pads() { return Present("HID").Where(p => Any(p, "SYSTEM_GAME") && !Virtual(Above(p))).Select(p => new { part = p, name = Name(Above(p)) }).Where(p => p.name != null).ToDictionary(p => p.part, p => p.name, StringComparer.OrdinalIgnoreCase); }
+
+    public static bool Virtual(IEnumerable<string> above) { var bus = above.FirstOrDefault(a => !Regex.IsMatch(a, @"^(HID|USB|BTH\w*)\\", RegexOptions.IgnoreCase)); return bus != null && bus.StartsWith(@"ROOT\", StringComparison.OrdinalIgnoreCase); }
+
+    public static string PadTitle(string part) { var name = Name(Above(part)) ?? part; var title = name.StartsWith("bluetooth:") ? Title(name) : Described(part); return title == "" ? name : title; }
+
+    static int XInputs(string part, int which, out int size) { var kind = new Guid("EC87F1E3-C13B-4100-B5F7-8B84D54260CB"); return CM_Get_Device_Interface_List_SizeW(out size, ref kind, part, which); }
+    static bool HasXInput(string part) { int size; return XInputs(part, 0, out size) == 0 && size > 1; }
+
+    public static List<string> PadDoors(string part) { return new[] { part }.Concat(Above(part).Where(HasXInput)).ToList(); }
+
+    public static bool IsPad(string part)
+    {
+        const int AlsoUnplugged = 1; int size; if (string.IsNullOrEmpty(part) || part.Contains("\0")) return false;
+        if (part.StartsWith(@"HID\", StringComparison.OrdinalIgnoreCase) && Any(part, "SYSTEM_GAME")) return true;
+        var code = XInputs(part, AlsoUnplugged, out size); if (code != 0) throw new Exception("cannot tell whether this is a controller: " + part + ", code " + code);
+
+        return size > 1;
+    }
+
+    const int SecurityRule = 0x19, EvenUnplugged = 1, NoSuchDevice = 13, NoSuchValue = 37;
+
+    public static string Rule(string part)
+    {
+        uint node; int type, size = 4096; var rule = new StringBuilder(size / 2); var found = CM_Locate_DevNodeW(out node, part, EvenUnplugged); if (found != 0) throw new Exception("cannot find " + part + ", code " + found);
+        var got = CM_Get_DevNode_Registry_PropertyW(node, SecurityRule, out type, rule, ref size, 0); if (got == NoSuchValue) return null;
+        if (got != 0) throw new Exception("cannot read the rights of " + part + ", code " + got);
+
+        return rule.ToString();
+    }
+
+    public static void Allow(string part, string rule)
+    {
+        uint node; var found = CM_Locate_DevNodeW(out node, part, EvenUnplugged); if (found == NoSuchDevice) return;
+        var set = found != 0 ? found : CM_Set_DevNode_Registry_PropertyW(node, SecurityRule, rule, rule == null ? 0 : (rule.Length + 1) * 2, 0);
+        if (set != 0 && !(rule == null && set == NoSuchValue)) throw new Exception("cannot change the rights of " + part + ", code " + set);
+        if (rule == null && Rule(part) != null) throw new Exception("Windows kept the rights of " + part);
+    }
+
+    const int AccessRule = 4;
+
+    public static string Live(string part)
+    {
+        const uint ReadRights = 0x20000; using (var door = CreateFileW(Door(part), ReadRights, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
+        {
+            int size; if (door.IsInvalid) return null;
+            GetKernelObjectSecurity(door, AccessRule, null, 0, out size); var rule = new byte[size]; Check(size > 0 && GetKernelObjectSecurity(door, AccessRule, rule, size, out size), "rights of " + part);
+
+            return new RawSecurityDescriptor(rule, 0).GetSddlForm(AccessControlSections.Access);
+        }
+    }
+
+    public static void AllowNow(string part, string rule)
+    {
+        const uint WriteRights = 0x40000; const int NoFile = 2, NoPath = 3; using (var door = CreateFileW(Door(part), WriteRights, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
+        {
+            var why = Marshal.GetLastWin32Error(); if (door.IsInvalid && (why == NoFile || why == NoPath)) return;
+            Check(!door.IsInvalid, "door of " + part); var d = new RawSecurityDescriptor(rule); var bytes = new byte[d.BinaryLength]; d.GetBinaryForm(bytes, 0); Check(SetKernelObjectSecurity(door, AccessRule, bytes), "rights of " + part);
+        }
+    }
+
+    public static string Door(string part) { return @"\\?\" + part.Replace('\\', '#') + "#{4d1e55b2-f16f-11cf-88cb-001111000030}"; }
 
     // Gaming mice carry a keyboard for their macros, and gaming keyboards carry a mouse. The USB boot protocol tells which one it was sold as. null: it does not say
     public static bool? IsMouse(string door)
@@ -146,7 +218,7 @@ static class HidDevice
     public static SafeFileHandle Open(string part, Action<string> restart, Action<string> note, out bool writable)
     {
         const int Overlapped = 0x40000000;
-        var door = @"\\?\" + part.Replace('\\', '#') + "#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        var door = Door(part);
         return Open(delegate(uint access, int share, out SafeFileHandle file) {
             file = CreateFileW(door, access, share, IntPtr.Zero, 3, Overlapped, IntPtr.Zero);
             if (!file.IsInvalid) return 0;

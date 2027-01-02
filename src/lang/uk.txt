@@ -29,6 +29,7 @@ Starting input and picture = Запускаю введення та зображ
 Connection lost, going back = Зв’язок перервався, повертаюся
 the session ended by itself = сеанс завершився сам
 the connection keeps dropping = зв’язок постійно обривається
+Switch this controller off and on again: {0} = Вимкніть і знову ввімкніть цей геймпад: {0}
 
 {0}: the connection to the seat was lost = {0}: зв’язок із другим місцем перервався
 {0} within {1} s = {0} (чекали {1} с)
@@ -56,6 +57,7 @@ Sound = Звук
 Microphone = Мікрофон
 Mouse = Миша
 Keyboard = Клавіатура
+Controller = Геймпад
 Windows account = Обліковий запис
 Password = Пароль
 Install = Установити

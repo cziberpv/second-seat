@@ -29,6 +29,7 @@ Starting input and picture = Eingabe und Bild werden gestartet
 Connection lost, going back = Verbindung verloren, wird wiederhergestellt
 the session ended by itself = die Sitzung wurde von selbst beendet
 the connection keeps dropping = die Verbindung bricht immer wieder ab
+Switch this controller off and on again: {0} = Schalten Sie diesen Controller aus und wieder ein: {0}
 
 {0}: the connection to the seat was lost = {0}: Die Verbindung zum zweiten Arbeitsplatz ist abgebrochen
 {0} within {1} s = {0} ({1} s gewartet)
@@ -56,6 +57,7 @@ Sound = Ton
 Microphone = Mikrofon
 Mouse = Maus
 Keyboard = Tastatur
+Controller = Controller
 Windows account = Windows-Konto
 Password = Kennwort
 Install = Installieren

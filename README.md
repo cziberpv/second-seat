@@ -54,7 +54,7 @@ flowchart LR
 | Microphone | WASAPI outside, the RDP audio input channel | Windows itself makes the recording device in the seat, so no driver. Open only while a program there records |
 
 A small Windows service opens and closes the seat, restarts whatever falls over and puts everything back.
-A tray icon opens and closes it. The program speaks the language of your Windows; the globe in *Settings* switches it to any of 16, and [one more](src/lang) is one text file. *Quit the program* in the tray starts the service afresh, *Second seat* in the Start menu brings the icon back.
+A tray icon opens and closes it. The program speaks the language of your Windows; the globe in *Settings* switches it to any of 16, and [one more](src/lang) is one text file. *Report a problem* puts what we need to help you into one file. *Quit the program* in the tray starts the service afresh, *Second seat* in the Start menu brings the icon back.
 
 ## What it changes in Windows
 

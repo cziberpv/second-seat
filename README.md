@@ -54,6 +54,11 @@ flowchart LR
 | Microphone | WASAPI outside, the RDP audio input channel | Windows itself makes the recording device in the seat, so no driver. Open only while a program there records |
 
 A small Windows service opens and closes the seat, restarts whatever falls over and puts everything back.
+
+**One mouse and keyboard for both seats.** If the second seat has none of its own, or has only one of the two, tick *Turn on the software KVM switch* in *Settings*.
+Ctrl+Alt+F10, or a shortcut you choose, sends your mouse and keyboard to the second seat and brings them back; a frame flashes around the monitor they went to. The Windows key goes along.
+Alt+Tab and Ctrl+Alt+Del stay yours, because Windows takes them first. Alt+Tab also brings the mouse back.
+
 A tray icon opens and closes it. The program speaks the language of your Windows; the globe in *Settings* switches it to any of 16, and [one more](src/lang) is one text file. *Report a problem* puts what we need to help you into one file. *Quit the program* in the tray starts the service afresh, *Second seat* in the Start menu brings the icon back.
 
 ## What it changes in Windows

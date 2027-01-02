@@ -5,13 +5,15 @@ using System.IO;
 using System.IO.Pipes;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 
 static class SeatLink
 {
-    [DllImport("seatlink", CharSet = CharSet.Unicode)] static extern int LinkOpen(string log, string user, string password, int width, int height, int scale, string sound, string mic, string tune);
+    [DllImport("seatlink", CharSet = CharSet.Unicode)] static extern int LinkOpen(string log, string user, string password, int width, int height, int scale, string sound, string mic, string tune, int absolute);
+    [DllImport("seatlink")] static extern int LinkToggleMouse(int x, int y);
     [DllImport("seatlink")] static extern void LinkRun();
     [DllImport("seatlink", CharSet = CharSet.Unicode)] static extern void LinkType(string text);
     [DllImport("seatlink", CharSet = CharSet.Unicode)] static extern int LinkSee(string path);
@@ -36,7 +38,7 @@ static class SeatLink
         Presence.Watch(); Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.High;
         var seat = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(order); var size = ((string)seat["size"]).Split('x').Select(int.Parse).ToArray();
         const int NobodyListens = 0x2000c; int why; var patience = Stopwatch.StartNew(); // TermService is "running" a few seconds before it starts to listen
-        do { why = LinkOpen(Path.Combine(logs, "link.log"), (string)seat["user"], (string)seat["password"], size[0], size[1], Convert.ToInt32(seat["scale"]), (string)seat["sound"], (string)seat["mic"], (string)seat["tune"]); }
+        do { why = LinkOpen(Path.Combine(logs, "link.log"), (string)seat["user"], (string)seat["password"], size[0], size[1], Convert.ToInt32(seat["scale"]), (string)seat["sound"], (string)seat["mic"], (string)seat["tune"], (bool)seat["absolute"] ? 1 : 0); }
         while (why == NobodyListens && patience.Elapsed.TotalSeconds < 20 && Pause(500));
         if (why != 0) { Ask("error Windows did not let " + seat["user"] + " in, code " + why.ToString("x8")); return; }
 
@@ -54,10 +56,34 @@ static class SeatLink
         tap(Space); Thread.Sleep(1200); LinkKey(Control, 1, 0); tap(A); LinkKey(Control, 0, 0); tap(Backspace); LinkType(password); tap(Enter);
     }
 
+    internal static void ReplyToMouseKey(NamedPipeServerStream pipe, uint session, Func<int, int, int> toggle)
+    {
+        if (Pipes.SessionOf(pipe) != session) return;
+        var point = new byte[8];
+        var read = pipe.ReadAsync(point, 0, point.Length);
+        if (!read.Wait(1000) || read.Result != point.Length) return;
+        int mode = toggle(BitConverter.ToInt32(point, 0), BitConverter.ToInt32(point, 4));
+        pipe.WriteByte((byte)mode);
+    }
+
+    static void MouseKey(string name, uint session, SecurityIdentifier user)
+    {
+        try {
+            while (true) using (var pipe = Pipes.Create(name, user))
+            {
+                pipe.WaitForConnection();
+                try { ReplyToMouseKey(pipe, session, LinkToggleMouse); }
+                catch (AggregateException) { }
+                catch (IOException) { }
+            }
+        } catch (Exception e) { Ask("note mouse shortcut unavailable: " + e.Message); }
+    }
+
     static void Obey(string line, string logs, string shortcut)
     {
         var word = line.Split(' ');
         if (word[0] == "parts") { Locks.Start(); if (shortcut != "") SeatSwitch.Start(shortcut); foreach (var part in word.Skip(1).Where(p => p != "")) new SeatInput(part, Path.Combine(logs, "input-" + Regex.Replace(part, "[^0-9A-Za-z]+", "-") + ".log")); }
+        else if (word[0] == "mouse") new Thread(() => MouseKey(word[1], uint.Parse(word[2]), new SecurityIdentifier(word[3]))) { IsBackground = true }.Start();
         else if (word[0] == "see") LinkSee(Path.Combine(logs, "see.bmp"));
         else if (word[0] == "stir") new Thread(() => Rehearsal.Stir(int.Parse(word[1]))) { Priority = ThreadPriority.Highest }.Start();
         else if (word[0] == "rehearse") new Thread(() => Rehearsal.Play(Path.Combine(logs, "rehearsal.log"))) { Priority = ThreadPriority.Highest }.Start();

@@ -1,6 +1,9 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
+using System.IO.Pipes;
 using System.Linq;
+using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 
 // Run tests\input.cmd without installing the service or connecting a keyboard.
@@ -38,15 +41,43 @@ static class InputTests
         Same(expected, requests.Trim()); Same(results.Length, i); Same(restarts, restarted);
     }
 
+    static void MouseKey(bool sameSession, int bytes)
+    {
+        var name = "seat-test-" + Guid.NewGuid().ToString("N"); int changes = 0;
+        using (var user = WindowsIdentity.GetCurrent())
+        using (var server = Pipes.Create(name, user.User))
+        using (var client = new NamedPipeClientStream(".", name, PipeDirection.InOut))
+        {
+            var waiting = server.BeginWaitForConnection(null, null);
+            client.Connect(2000); server.EndWaitForConnection(waiting);
+            var point = BitConverter.GetBytes(853).Concat(BitConverter.GetBytes(291)).ToArray();
+            client.Write(point, 0, bytes);
+            SeatLink.ReplyToMouseKey(server, sameSession ? (uint)Process.GetCurrentProcess().SessionId : uint.MaxValue,
+                (x, y) => { Same(853, x); Same(291, y); changes++; return 2; });
+            bool accepted = sameSession && bytes == 8;
+            Same(accepted ? 1 : 0, changes);
+            if (accepted) Same(2, client.ReadByte());
+        }
+    }
+
     static int Main()
     {
         try {
             Names();
-            var config = new SeatConfig { tune = "gfx=1 absolute=1 ack=1" };
-            Same(config.tune, config.LinkTune);
+            var config = new SeatConfig();
+            Same(false, config.Absolute); Same(0, config.MouseKey);
+            config.mouse = "absolute"; config.mouseSwitch = "Ctrl+Alt+F9";
+            Same(true, config.Absolute); Same(0x30078, config.MouseKey);
+            config.@switch = "alt+ctrl+f9"; Same(0, config.MouseKey);
+            config.@switch = "Ctrl+Alt+F10"; Same(0x30078, config.MouseKey);
             config.more = new[] { new SeatScreen() };
-            Same("gfx=1 absolute=0 ack=1", config.LinkTune);
-            config.tune = null; Same("", config.LinkTune);
+            Same(false, config.Absolute); Same(0, config.MouseKey);
+            config.more = new SeatScreen[0]; Same(true, config.Absolute); Same(0x30078, config.MouseKey);
+            foreach (var bad in new[] { "", "F9", "Shift+F9", "Ctrl+bad", "Ctrl+A,B", "Alt+F9+F10", "Ctrl+Ctrl+F9" }) {
+                config.mouseSwitch = bad; Same(0, config.MouseKey);
+            }
+            Same(0x60041, SeatSwitch.Chord("Ctrl+Shift+A"));
+            MouseKey(true, 8); MouseKey(true, 4); MouseKey(false, 8);
             Access("C0000000/0", 0, 0, 0);
             Access("C0000000/0 80000000/0", 0, 0, 5, 0);
             Access("C0000000/0 80000000/0", 0, 5, 5, 5);
@@ -59,7 +90,7 @@ static class InputTests
             var shared = string.Concat(Enumerable.Repeat("C0000000/0 ", busy.Length)) + "C0000000/3";
             Access(shared, 12, 0, busy.Concat(new[] { 0 }).ToArray());
             Access(shared, 12, 5, busy.Concat(new[] { 5 }).ToArray());
-            Console.WriteLine("Device names and access passed."); return 0;
+            Console.WriteLine("Device names, access and mouse mode passed."); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
     }

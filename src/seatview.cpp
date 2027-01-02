@@ -293,7 +293,7 @@ class Uncovered {
         RECT mine, theirs, both; GetWindowRect(seat, &mine);
         for (HWND w = GetWindow(seat, GW_HWNDPREV); w; w = GetWindow(w, GW_HWNDPREV)) {
             DWORD cloaked = 0; DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
-            if (IsWindowVisible(w) && !cloaked && GetWindowRect(w, &theirs) && IntersectRect(&both, &mine, &theirs)) return w;
+            if (IsWindowVisible(w) && !cloaked && GetWindow(w, GW_OWNER) != seat && GetWindowRect(w, &theirs) && IntersectRect(&both, &mine, &theirs)) return w;
         }
         return nullptr;
     }
@@ -303,11 +303,34 @@ public:
     ~Uncovered() { for (auto h : {shown, front, order}) UnhookWinEvent(h); }
 };
 
+// The owner's mouse and keyboard went to the seat or came back, see SeatSwitch.cs: a frame in the colour of that seat flashes around the monitor.
+// It belongs to the picture's window and so stays above it.
+const UINT Went = RegisterWindowMessageW(L"SeatWent");
+
+LRESULT CALLBACK frameProc(HWND w, UINT what, WPARAM a, LPARAM b) {
+    if (what != WM_TIMER) return DefWindowProcW(w, what, a, b);
+    const int Lasts = 900; int left = Lasts - (int)(GetTickCount64() - (ULONGLONG)GetWindowLongPtrW(w, GWLP_USERDATA));
+    if (left <= 0) DestroyWindow(w); else SetLayeredWindowAttributes(w, 0, (BYTE)std::min(255, left * 510 / Lasts), LWA_ALPHA);
+    return 0;
+}
+
+LRESULT CALLBACK pictureProc(HWND picture, UINT what, WPARAM there, LPARAM b) {
+    if (what != Went) return DefWindowProcW(picture, what, there, b);
+    const wchar_t* kind = there ? L"SeatFrameGreen" : L"SeatFrameBlue"; WNDCLASSW wc{}; wc.lpfnWndProc = frameProc; wc.lpszClassName = kind;
+    if (!GetClassInfoW(nullptr, kind, &wc)) { wc.hbrBackground = CreateSolidBrush(there ? RGB(0x15, 0x80, 0x3d) : RGB(0x25, 0x63, 0xeb)); RegisterClassW(&wc); }
+    POINT mouse{}; GetCursorPos(&mouse); MONITORINFO on{sizeof(on)}; GetMonitorInfoW(there ? MonitorFromWindow(picture, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST), &on);
+    const RECT& r = on.rcMonitor; int width = r.right - r.left, height = r.bottom - r.top, thick = std::max(8, height / 90);
+    HWND w = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW, kind, L"", WS_POPUP, r.left, r.top, width, height, picture, nullptr, nullptr, nullptr);
+    HRGN ring = CreateRectRgn(0, 0, width, height), hole = CreateRectRgn(thick, thick, width - thick, height - thick); CombineRgn(ring, ring, hole, RGN_DIFF); DeleteObject(hole); SetWindowRgn(w, ring, FALSE);
+    SetWindowLongPtrW(w, GWLP_USERDATA, (LONG_PTR)GetTickCount64()); SetLayeredWindowAttributes(w, 0, 255, LWA_ALPHA); ShowWindow(w, SW_SHOWNOACTIVATE); SetTimer(w, 1, 30, nullptr);
+    return 0;
+}
+
 void show(ULONGLONG end, int screen, const std::vector<std::wstring>& wanted) {
     std::vector<std::wstring> names; for (auto& w : wanted) names.push_back(screenFor(w)); auto name = names[screen].c_str(); std::vector<RECT> seat;
     auto look = [&] { seat.clear(); for (auto& n : names) if (RECT at = monitor(n.c_str()); !IsRectEmpty(&at)) seat.push_back(at); }; look();
     RECT r = monitor(name); ULONGLONG placed = 0; if (IsRectEmpty(&r)) { note("error: no monitor %ls", wanted[screen].c_str()); return; }
-    WNDCLASSW wc{}; wc.lpfnWndProc = DefWindowProcW; wc.lpszClassName = L"SeatView"; RegisterClassW(&wc);
+    WNDCLASSW wc{}; wc.lpfnWndProc = pictureProc; wc.lpszClassName = L"SeatView"; RegisterClassW(&wc);
     HWND w = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"SeatView", L"Seat view", WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, nullptr, nullptr);
     BOOL stay = TRUE; DwmSetWindowAttribute(w, DWMWA_EXCLUDED_FROM_PEEK, &stay, sizeof stay);
     ShowWindow(w, SW_SHOWNOACTIVATE); Uncovered uncovered(w);

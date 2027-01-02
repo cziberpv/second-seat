@@ -16,6 +16,9 @@ class SeatSwitch : Form
     [DllImport("user32")] static extern int GetRawInputData(IntPtr input, int what, byte[] data, ref int size, int header);
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr w);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
+    [DllImport("user32")] static extern bool PostMessage(IntPtr w, int what, IntPtr a, IntPtr b);
     [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 
     const int Down = 0x8000, Moved = 0x0800, Vertical = 0x0200, Horizontal = 0x0400, Negative = 0x100, Extended = 0x100;
@@ -45,7 +48,7 @@ class SeatSwitch : Form
         if (GetForegroundWindow() != Handle) { Hide(); SeatLink.Ask("note Windows did not give the focus to the switch"); return; }
         there = true; Cursor.Clip = Bounds; Cursor.Hide();
         SeatLink.LinkLocks((IsKeyLocked(Keys.Scroll) ? 1 : 0) | (IsKeyLocked(Keys.NumLock) ? 2 : 0) | (IsKeyLocked(Keys.CapsLock) ? 4 : 0));
-        foreach (var r in Flash.Seat()) Flash.At(r, Color.FromArgb(0x15, 0x80, 0x3d)); SeatLink.Ask("note the owner's mouse and keyboard went to the seat");
+        Frame(); SeatLink.Ask("note the owner's mouse and keyboard went to the seat");
     }
 
     void ComeBack(bool asked)
@@ -54,7 +57,14 @@ class SeatSwitch : Form
         const int Alt = 0x38, Control = 0x1d; if (keys.Contains(Alt)) { SeatLink.LinkKey(Control, 1, 0); SeatLink.LinkKey(Control, 0, 0); } // Alt alone would open a menu there
         foreach (var k in keys) SeatLink.LinkKey(k, 0, 0); foreach (var b in buttons) SeatLink.LinkMouse(b, 0, 0); keys.Clear(); buttons.Clear();
         if (asked) SetForegroundWindow(before); Hide();
-        Flash.At(Screen.FromPoint(Cursor.Position).Bounds, Color.FromArgb(0x25, 0x63, 0xeb)); SeatLink.Ask("note the owner's mouse and keyboard came back" + (asked ? "" : ", something else took the focus"));
+        Frame(); SeatLink.Ask("note the owner's mouse and keyboard came back" + (asked ? "" : ", something else took the focus"));
+    }
+
+    // A frame flashes where they are now. The program that shows the seat draws it, because its picture lies above all other windows there.
+    void Frame()
+    {
+        var went = RegisterWindowMessage("SeatWent"); var w = IntPtr.Zero;
+        while ((w = FindWindowEx(IntPtr.Zero, w, "SeatView", null)) != IntPtr.Zero) { PostMessage(w, went, new IntPtr(there ? 1 : 0), IntPtr.Zero); if (!there) return; }
     }
 
     protected override void OnDeactivate(EventArgs e) { ComeBack(false); base.OnDeactivate(e); }
@@ -92,31 +102,4 @@ class SeatSwitch : Form
         if ((does & (Wheel | Pan)) == 0) return;
         var v = Math.Max(-255, Math.Min(255, turned)); SeatLink.LinkWheel(((does & Wheel) != 0 ? Vertical : Horizontal) | (v >= 0 ? v : Negative | v & 0xff));
     }
-}
-
-// A frame that tells where the mouse and the keyboard went and fades away
-class Flash : Form
-{
-    [StructLayout(LayoutKind.Sequential)] struct Edges { public int Left, Top, Right, Bottom; }
-    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
-    [DllImport("user32")] static extern bool GetWindowRect(IntPtr w, out Edges r);
-
-    public static IEnumerable<Rectangle> Seat()
-    {
-        var w = IntPtr.Zero; Edges r;
-        while ((w = FindWindowEx(IntPtr.Zero, w, "SeatView", null)) != IntPtr.Zero) if (GetWindowRect(w, out r)) yield return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
-    }
-
-    public static void At(Rectangle where, Color colour)
-    {
-        const int Lasts = 900, Step = 30; var f = new Flash { Bounds = where, BackColor = colour }; var thick = Math.Max(8, where.Height / 90);
-        var frame = new Region(new Rectangle(Point.Empty, where.Size)); frame.Exclude(Rectangle.Inflate(new Rectangle(Point.Empty, where.Size), -thick, -thick)); f.Region = frame; f.Show();
-        var since = Environment.TickCount; var t = new System.Windows.Forms.Timer { Interval = Step };
-        t.Tick += (s, e) => { var left = 1 - (Environment.TickCount - since) / (double)Lasts; if (left > 0) f.Opacity = Math.Min(1, left * 2); else { t.Dispose(); f.Dispose(); } }; t.Start();
-    }
-
-    Flash() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; }
-    // TopMost of WinForms takes the focus even so, that is why OnTop is a style here
-    protected override bool ShowWithoutActivation { get { return true; } }
-    protected override CreateParams CreateParams { get { const int OnTop = 8, ClicksPassThrough = 0x20, ToolWindow = 0x80, Layered = 0x80000, NeverActive = 0x8000000; var p = base.CreateParams; p.ExStyle |= OnTop | ClicksPassThrough | ToolWindow | Layered | NeverActive; return p; } }
 }

@@ -23,6 +23,7 @@ class SeatConfig : SeatScreen
 {
     public string user, mic, hold, @switch; public object sound; public SeatScreen[] more = new SeatScreen[0]; public SeatScreen[] Screens { get { return new SeatScreen[] { this }.Concat(more).ToArray(); } }
     public string[] Sounds { get { return sound is System.Collections.IEnumerable && !(sound is string) ? ((System.Collections.IEnumerable)sound).Cast<string>().ToArray() : new[] { (string)sound ?? "" }; } }
+    internal string LinkTune { get { return more.Length == 0 ? tune ?? "" : Regex.Replace(tune ?? "", @"\babsolute=\d+\b", "absolute=0"); } }
     public string tune = ""; public string[] devices, games; public bool OwnSound { get { return !Regex.IsMatch(tune ?? "", @"\bear=0\b"); } }
 }
 class Setting { public string path, name; public int? value; }
@@ -65,7 +66,7 @@ class Link
 
     public void Connect(SeatConfig seat, string password)
     {
-        to.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "user", seat.user }, { "password", password }, { "size", seat.size }, { "scale", seat.scale }, { "sound", seat.Sounds.FirstOrDefault() ?? "" }, { "mic", seat.mic ?? "" }, { "tune", seat.tune ?? "" }, { "switch", seat.@switch ?? "" } }));
+        to.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "user", seat.user }, { "password", password }, { "size", seat.size }, { "scale", seat.scale }, { "sound", seat.Sounds.FirstOrDefault() ?? "" }, { "mic", seat.mic ?? "" }, { "tune", seat.LinkTune }, { "switch", seat.@switch ?? "" } }));
         new Thread(() =>
         {
             try

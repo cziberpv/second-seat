@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -141,20 +140,53 @@ static class HidDevice
         uint node; if (CM_Locate_DevNodeW(out node, part, 0) != 0) return; var off = CM_Disable_DevNode(node, 0); var on = CM_Enable_DevNode(node, 0); if (off != 0 || on != 0) throw new Exception("cannot restart " + part + ", codes " + off + " " + on);
     }
 
+    const uint Read = 0x80000000, Write = 0x40000000;
+    internal delegate int OpenFile(uint access, int share, out SafeFileHandle file);
+
+    public static SafeFileHandle Open(string part, Action<string> restart, Action<string> note, out bool writable)
+    {
+        const int Overlapped = 0x40000000;
+        var door = @"\\?\" + part.Replace('\\', '#') + "#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        return Open(delegate(uint access, int share, out SafeFileHandle file) {
+            file = CreateFileW(door, access, share, IntPtr.Zero, 3, Overlapped, IntPtr.Zero);
+            if (!file.IsInvalid) return 0;
+            int error = Marshal.GetLastWin32Error(); file.Dispose(); return error;
+        }, () => restart(part), note, out writable);
+    }
+
     // Alone, or any program could read what the second person types. Windows itself listens to volume and sleep keys, and it is about
     // as quick as we are to open the door after a restart of the part, so a few restarts settle it.
-    public static SafeFileHandle Open(string part, Action<string> restart, Action<string> note)
+    internal static SafeFileHandle Open(OpenFile request, Action restart, Action<string> note, out bool writable)
     {
-        const int Busy = 32, Overlapped = 0x40000000, Tries = 12; var door = @"\\?\" + part.Replace('\\', '#') + "#{4d1e55b2-f16f-11cf-88cb-001111000030}"; int why = 0;
-        Func<int, SafeFileHandle> open = share => { var f = CreateFileW(door, 0xC0000000, share, IntPtr.Zero, 3, Overlapped, IntPtr.Zero); why = f.IsInvalid ? Marshal.GetLastWin32Error() : 0; return f; };
-        var mine = open(0); if (why != 0 && why != Busy) throw new IOException(new Win32Exception(why).Message);
+        const int Denied = 5, Busy = 32, Tries = 12;
+        SafeFileHandle mine;
+        int why = request(Read | Write, 0, out mine);
         for (int i = 1; why == Busy && i <= Tries; i++)
         {
-            restart(part); bool gone = false;
-            for (var t = Stopwatch.StartNew(); t.ElapsedMilliseconds < 2000 && !(gone && why == Busy); gone |= why != Busy) { mine = open(0); if (why == 0) { note("opened alone, try " + i); break; } }
+            restart(); bool gone = false;
+            for (var t = Stopwatch.StartNew(); t.ElapsedMilliseconds < 2000 && !(gone && why == Busy); gone |= why != Busy) {
+                why = request(Read | Write, 0, out mine);
+                if (why == 0) { note("opened alone, try " + i); break; }
+                if (why == Denied) break;
+            }
             if (!gone && why == Busy) break;
         }
-        if (mine.IsInvalid) { mine = open(3); Check(!mine.IsInvalid, "open"); note("another program listens too"); }
+        writable = why != Denied;
+        if (!writable)
+        {
+            why = request(Read, 0, out mine);
+            if (why == 0) note("opened alone, read only (write denied)");
+        }
+        else if (why == Busy)
+        {
+            why = request(Read | Write, 3, out mine);
+            if (why == 0) note("another program listens too");
+        }
+        if (why != 0)
+        {
+            var mode = writable ? "read/write" : "read only after error 5";
+            throw new Win32Exception(why, "open HID " + mode + " (" + why + "): " + new Win32Exception(why).Message);
+        }
         return mine;
     }
 }

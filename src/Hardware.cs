@@ -118,7 +118,7 @@ static class Chosen
         {
             var input = s.Key == Kind.Mouse || s.Key == Kind.Keyboard; var mine = all.Where(t => (input ? t.Kind == Kind.Mouse || t.Kind == Kind.Keyboard : t.Kind == s.Key) && !t.Fixed && t.Is(s.Value)).ToList();
             if (mine.Count == 0) { mine.Add(new Thing { Kind = s.Key, Id = s.Value, Value = s.Value, Title = s.Value, Off = true, At = new Int32Rect(SystemInformation.VirtualScreen.Right, 0, 1920, 1080) }); all.AddRange(mine); }
-            if (s.Key == Kind.Mouse && Texts(settings, "devices").Length == 1 && mine.Count == 1) { mine.Add(Hardware.Other(mine[0], mine[0].Kind == Kind.Mouse ? Kind.Keyboard : Kind.Mouse)); all.Add(mine[1]); }
+            if (Text(settings, "switch") == null && s.Key == Kind.Mouse && Texts(settings, "devices").Length == 1 && mine.Count == 1) { mine.Add(Hardware.Other(mine[0], mine[0].Kind == Kind.Mouse ? Kind.Keyboard : Kind.Mouse)); all.Add(mine[1]); }
             foreach (var t in mine) { t.Seat = true; t.Value = input || s.Key == Kind.Monitor ? s.Value : t.Value; }
         }
         var main = Text(settings, "monitor"); foreach (var t in all.Where(t => t.Kind == Kind.Monitor && t.Seat)) t.Main = t.Value == main;

@@ -95,6 +95,7 @@ Start-Process "$PWD\SecondSeatSetup.exe" /list -Verb RunAs -Wait; Get-Content "$
 | `more` | Optional: the other monitors of the seat, a list of `{"monitor": "…", "size": "1920x1080", "scale": 100, "at": "2560,0"}`. `at` is the top left corner in pixels, counted from that of the main one. The second person cannot move them in their Settings: what is here comes back on every open |
 | `sound` | A unique part of the output's name, or a list of them: `["Headphones", "Speakers"]`. Empty: the default output of the PC. `[]`: no sound. For outputs with the same name the list gives an identifier, it works too |
 | `mic` | Optional: a unique part of the microphone's name. Empty or absent: no microphone in the seat |
+| `switch` | Optional: a shortcut such as `Ctrl+Alt+F10` that sends the owner's mouse and keyboard to the seat and back. With it `devices` may be empty or hold only one of the two |
 | `tune` | Leave `gfx=1 ack=1`. Other values crashed things, see FINDINGS |
 | `hold`, `games` | Optional: while one of `games` runs in the seat, the file `hold` exists. For pausing background GPU jobs |
 
@@ -162,6 +163,7 @@ Stuck, or fixed something others will hit too? Open an issue or a pull request a
 | `SeatLink.cs`, `seatlink.cpp` | A process in the first session that connects to the child session through FreeRDP |
 | `HidDevice.cs` | Finding the HID parts of a mouse or keyboard, taking them away from Windows and giving them back |
 | `SeatInput.cs` | HID reports to RDP input |
+| `SeatSwitch.cs` | The shortcut that sends the owner's mouse and keyboard to the seat and back |
 | `seatview.cpp` | `send` and `show`: the picture, one process per monitor |
 | `seatscreens.cpp` | `apart` and `back`: the monitor layout of the PC. Inside the seat: asking its display driver for more monitors |
 | `seatsound.cpp` | `hear` and `speak`: the sound |

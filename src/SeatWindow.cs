@@ -29,6 +29,8 @@ class SeatWindow : Window
     [StructLayout(LayoutKind.Sequential)] struct Watch { public ushort Page, Usage; public int Flags; public IntPtr Window; }
     [DllImport("user32")] static extern bool RegisterRawInputDevices(Watch[] what, int count, int size);
     [DllImport("user32")] static extern int GetRawInputData(IntPtr input, int what, byte[] data, ref int size, int header);
+    [DllImport("user32")] static extern bool RegisterHotKey(IntPtr w, int id, int modifiers, int key);
+    [DllImport("user32")] static extern bool UnregisterHotKey(IntPtr w, int id);
     [DllImport("user32")] static extern int GetWindowLong(IntPtr w, int which);
     [DllImport("user32")] static extern int SetWindowLong(IntPtr w, int which, int value);
     [DllImport("user32")] static extern bool SetWindowPos(IntPtr w, IntPtr after, int x, int y, int cx, int cy, int flags);
@@ -43,7 +45,7 @@ class SeatWindow : Window
         { Kind.Sound, "M 4,15 V 12 A 8,8 0 0 1 20,12 V 15 M 4,14 H 5 A 2,2 0 0 1 7,16 V 19 A 2,2 0 0 1 5,21 H 4 A 2,2 0 0 1 2,19 V 16 A 2,2 0 0 1 4,14 Z M 19,14 H 20 A 2,2 0 0 1 22,16 V 19 A 2,2 0 0 1 20,21 H 19 A 2,2 0 0 1 17,19 V 16 A 2,2 0 0 1 19,14 Z" },
         { Kind.Microphone, "M 12,2 A 3,3 0 0 1 15,5 V 11 A 3,3 0 0 1 9,11 V 5 A 3,3 0 0 1 12,2 Z M 5,11 A 7,7 0 0 0 19,11 M 12,18 V 22 M 8,22 H 16" } };
     const string Person = "M 12,3 A 4.5,4.5 0 0 1 12,12 A 4.5,4.5 0 0 1 12,3 Z M 3.5,21 A 8.5,6.5 0 0 1 20.5,21", Star = "M 12,2 L 15,8.6 L 22,9.4 L 16.8,14.2 L 18.2,21.2 L 12,17.7 L 5.8,21.2 L 7.2,14.2 L 2,9.4 L 9,8.6 Z", PlaySign = "F0 M 12,0.5 A 11.5,11.5 0 1 1 11.99,0.5 Z M 9,6.5 L 18,12 L 9,17.5 Z",
-        Globe = "M 12,2 A 10,10 0 1 1 11.99,2 Z M 2,12 H 22 M 12,2 A 15,15 0 0 1 12,22 A 15,15 0 0 1 12,2 Z";
+        Arrows = "M 4,8 H 20 M 16,4 L 20,8 L 16,12 M 20,16 H 4 M 8,12 L 4,16 L 8,20", Globe = "M 12,2 A 10,10 0 1 1 11.99,2 Z M 2,12 H 22 M 12,2 A 15,15 0 0 1 12,22 A 15,15 0 0 1 12,2 Z";
 
     class Card : Border
     {
@@ -56,24 +58,25 @@ class SeatWindow : Window
             public void Invoke() { card.Dispatcher.BeginInvoke(card.Go); }
         }
     }
-    class Lane { public readonly WrapPanel Cards = new WrapPanel { Margin = new Thickness(6, 5, 2, 1) }; public Border Box; public Shape Hole; public void Light(int? side) { Box.Background = side == null ? None : Soft[side.Value]; Box.BorderBrush = side == null ? None : Strong[side.Value]; } }
+    class Lane { public readonly WrapPanel Cards = new WrapPanel { Margin = new Thickness(6, 5, 2, 1) }; public Border Box; public FrameworkElement Hole; public void Light(int? side) { Box.Background = side == null ? None : Soft[side.Value]; Box.BorderBrush = side == null ? None : Strong[side.Value]; } }
 
     List<Thing> things = new List<Thing>(); readonly Dictionary<Thing, Border> cards = new Dictionary<Thing, Border>(); readonly Dictionary<Thing, Border> levels = new Dictionary<Thing, Border>(); readonly Dictionary<Thing, DateTime> seen = new Dictionary<Thing, DateTime>();
     readonly Dictionary<IntPtr, string> owners = new Dictionary<IntPtr, string>(); readonly Dictionary<Kind, Lane[]> lanes = new Dictionary<Kind, Lane[]>(); readonly Dictionary<Kind, Action> open = new Dictionary<Kind, Action>(); readonly List<Window> numbers = new List<Window>();
     readonly Canvas above = new Canvas { IsHitTestVisible = false }; readonly TextBlock said = new TextBlock { Name = "said", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) }, about = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontSize = 12.5, MinHeight = 34, Margin = new Thickness(9, 2, 9, 8) };
     readonly ComboBox user = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly PasswordBox password = new PasswordBox { Width = 150, Height = 28, VerticalContentAlignment = VerticalAlignment.Center }; readonly TextBlock kept = new TextBlock { Text = "●●●●●●●●", FontSize = 11, Foreground = Dim, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 0, 0) }; readonly Button go = new Button(), language = new Button(); readonly FrameworkElement page; readonly List<Action> words = new List<Action>(); string news = "", deed = Setup.Installed ? "Save" : "Install";
     readonly Dictionary<string, object> settings = Setup.Current; readonly SecurityIdentifier owner = Account.AtTheScreen(); readonly DispatcherTimer plugged = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+    bool shares, choosing; string shortcut;
     Thing held; Point from, grip; FrameworkElement ghost; bool over, done;
 
     public SeatWindow()
     {
-        Title = "Second seat"; Width = 900; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.CanMinimize; WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = Colour("#f6f7f9"); FontFamily = new FontFamily("Segoe UI"); FontSize = 14; Foreground = Ink; UseLayoutRounding = true;
+        Title = "Second seat"; Width = 900; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.CanMinimize; WindowStartupLocation = WindowStartupLocation.CenterScreen; Focusable = true; FocusVisualStyle = null; Background = Colour("#f6f7f9"); FontFamily = new FontFamily("Segoe UI"); FontSize = 14; Foreground = Ink; UseLayoutRounding = true;
         var all = new StackPanel(); var head = Two(); head.Children.Add(Head("You", 0)); head.Children.Add(Head("Second seat", 1)); DockPanel.SetDock(head, Dock.Top); var top = Tongue(); DockPanel.SetDock(top, Dock.Top);
         foreach (Kind k in Enum.GetValues(typeof(Kind))) all.Children.Add(Devices(k)); all.Children.Add(Who());
         var roll = new ScrollViewer { Content = all, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SystemParameters.WorkArea.Height - 207 }; roll.ScrollChanged += (s, e) => head.Margin = new Thickness(0, 0, roll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? SystemParameters.VerticalScrollBarWidth : 0, 0); var foot = Foot(); DockPanel.SetDock(foot, Dock.Bottom); var dock = new DockPanel { Margin = new Thickness(16, 14, 16, 14) }; dock.Children.Add(foot); dock.Children.Add(top); dock.Children.Add(head); dock.Children.Add(roll); page = dock;
         var root = new Grid(); root.Children.Add(page); root.Children.Add(above); Content = root;
 
-        Scan(); Chosen.Mark(things, settings); Draw(); foreach (var name in Account.Others(owner)) user.Items.Add(name); user.Text = Was("user") ?? (user.Items.Count == 1 ? (string)user.Items[0] : ""); Explain(); if (things.Count(t => t.Kind == Kind.Monitor) < 2) Say("No second monitor found. Plug it in and switch it on.", true);
+        Scan(); Chosen.Mark(things, settings); shortcut = Was("switch") ?? "Ctrl+Alt+F10"; shares = Was("switch") != null || !Setup.Installed && new[] { Kind.Mouse, Kind.Keyboard }.All(k => things.Count(t => t.Kind == k) < 2); Draw(); foreach (var name in Account.Others(owner)) user.Items.Add(name); user.Text = Was("user") ?? (user.Items.Count == 1 ? (string)user.Items[0] : ""); Explain(); if (things.Count(t => t.Kind == Kind.Monitor) < 2) Say("No second monitor found. Plug it in and switch it on.", true);
         user.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) => { Explain(); Changed(); })); password.IsKeyboardFocusedChanged += (s, e) => Explain(); password.PasswordChanged += (s, e) => { Explain(); user.ClearValue(Control.BorderBrushProperty); password.ClearValue(Control.BorderBrushProperty); Changed(); };
 
         PreviewMouseMove += (s, e) => Drag(e.GetPosition(above)); PreviewMouseLeftButtonUp += (s, e) => LetGo(true); LostMouseCapture += (s, e) => { if (ghost != null) LetGo(false); }; PreviewKeyDown += (s, e) => Press(e); SourceInitialized += (s, e) => Hear();
@@ -167,9 +170,39 @@ class SeatWindow : Window
                 var lane = lanes[k][side]; lane.Cards.Children.Clear(); lane.Hole = null;
                 // A touchpad moves the cursor without saying which device it is, so its owner may have no card here.
                 var must = k == Kind.Monitor || side == 1 && (k == Kind.Mouse || k == Kind.Keyboard);
-                foreach (var t in things.Where(t => t.Kind == k && t.Seat == (side == 1))) lane.Cards.Children.Add(cards[t] = CardOf(t, k == Kind.Monitor ? things.IndexOf(t) + 1 : ++n)); if (lane.Cards.Children.Count > 0) continue;
+                foreach (var t in things.Where(t => t.Kind == k && t.Seat == (side == 1))) lane.Cards.Children.Add(cards[t] = CardOf(t, k == Kind.Monitor ? things.IndexOf(t) + 1 : ++n)); if (lane.Cards.Children.Count > 0 || must && k != Kind.Monitor && Switch(k, lane)) continue;
                 lane.Hole = new Rectangle { Width = 150, Height = k == Kind.Monitor ? 72 : 36, RadiusX = 6, RadiusY = 6, Stroke = must ? Wanted : Colour("#c8cfd8"), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 }, Margin = new Thickness(6) }; lane.Cards.Children.Add(lane.Hole); if (!must) lane.Hole = null;
             }
+    }
+
+    bool Has(Kind k) { return things.Any(t => t.Kind == k && t.Seat); }
+
+    // The seat can do without its own mouse or keyboard and borrow the owner's. The box stands in the first empty row, the shortcut in the last one.
+    bool Switch(Kind k, Lane lane)
+    {
+        var first = k == Kind.Mouse || Has(Kind.Mouse); if (!first && !shares) return false; var all = new StackPanel { Margin = new Thickness(6, 7, 6, 5) };
+        if (first)
+        {
+            var box = new CheckBox { IsChecked = shares, Content = Lang.Of("Turn on the software KVM switch"), VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 0, 3) };
+            box.Click += (s, e) => { shares = box.IsChecked == true; choosing = false; Draw(); Changed(); }; all.Children.Add(box);
+        }
+        if (shares && (k == Kind.Keyboard || Has(Kind.Keyboard))) all.Children.Add(Keys());
+        lane.Cards.Children.Add(all); if (!shares) lane.Hole = all; return true;
+    }
+
+    FrameworkElement Keys()
+    {
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Background = None, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) }; var arrows = Picture(Arrows, Strong[1], 20); arrows.Margin = new Thickness(0, 0, 8, 0); line.Children.Add(arrows);
+        foreach (var key in shortcut.Split('+')) line.Children.Add(new Border { Background = Brushes.White, BorderBrush = choosing ? Lit : Colour("#b9c1cc"), BorderThickness = new Thickness(1.5, 1.5, 1.5, 3), CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 2, 9, 3), Margin = new Thickness(0, 0, 5, 0), Child = new TextBlock { Text = key.Length == 2 && key[0] == 'D' ? key.Substring(1) : key, FontSize = 12.5 } });
+        line.MouseLeftButtonUp += (s, e) => { choosing = !choosing; Keyboard.Focus(this); Draw(); Changed(); if (choosing) Say("Press the new shortcut", false); }; return line;
+    }
+
+    void Choose(Key key)
+    {
+        if (key >= Key.LeftShift && key <= Key.RightAlt || key == Key.LWin || key == Key.RWin) return; var with = Keyboard.Modifiers; if (key != Key.Escape && (with & (ModifierKeys.Control | ModifierKeys.Alt)) == 0) return;
+        choosing = false; if (key == Key.Escape) { Draw(); Changed(); return; }
+        var names = new[] { ModifierKeys.Control, ModifierKeys.Alt, ModifierKeys.Shift }.Where(m => with.HasFlag(m)).Select(m => m == ModifierKeys.Control ? "Ctrl" : m.ToString()); var code = KeyInterop.VirtualKeyFromKey(key); var wanted = string.Join("+", names.Concat(new[] { ((System.Windows.Forms.Keys)code).ToString() }));
+        var w = new WindowInteropHelper(this).Handle; var free = wanted == Was("switch") || RegisterHotKey(w, 1, (int)with, code); UnregisterHotKey(w, 1); if (free) shortcut = wanted; Draw(); Changed(); if (!free) Say("Another program uses this shortcut", true);
     }
 
     static FrameworkElement Grip(Brush colour)
@@ -237,6 +270,7 @@ class SeatWindow : Window
     // A key pressed on a keyboard only to see which card lights up must not press anything here.
     void Press(KeyEventArgs e)
     {
+        if (choosing) { e.Handled = true; Choose(e.Key == Key.System ? e.SystemKey : e.Key); return; } if (e.Key == Key.Space && Keyboard.FocusedElement is CheckBox) return;
         if (e.Key == Key.Escape) LetGo(false); if (e.Key == Key.Tab || e.Key == Key.System || password.IsKeyboardFocusWithin || user.IsKeyboardFocusWithin) return; var card = cards.FirstOrDefault(c => c.Value.IsKeyboardFocused);
         if (e.Key == Key.Enter && (go.IsKeyboardFocused || language.IsKeyboardFocused)) return; e.Handled = true; if (card.Key == null) return; if (e.Key == Key.Enter) Click(card.Key); if (e.Key != Key.Left && e.Key != Key.Right) return; Move(card.Key, e.Key == Key.Right); cards[card.Key].Focus();
     }
@@ -288,7 +322,7 @@ class SeatWindow : Window
 
     async Task Save()
     {
-        if (!Complete()) return; Chosen.Write(things, settings); settings["user"] = user.Text.Trim(); var secret = password.Password; page.IsEnabled = false; if (!Setup.Changing) Say("Installing…", false);
+        if (!Complete()) return; Chosen.Write(things, settings); if (shares && !(Has(Kind.Mouse) && Has(Kind.Keyboard))) settings["switch"] = shortcut; else settings.Remove("switch"); settings["user"] = user.Text.Trim(); var secret = password.Password; page.IsEnabled = false; if (!Setup.Changing) Say("Installing…", false);
         try { await Task.Run(() => Setup.Change(settings, secret)); if (Setup.Changing) { Close(); return; } done = true; go.Content = Lang.Of(deed = "Close"); Say("Done. The icon with two monitors next to the clock (look under ^ too) opens and closes the second seat.", false); }
         catch (Exception e) { System.IO.File.AppendAllText(Setup.Log, "FAILED " + e); Say(e.Message, true); }
         page.IsEnabled = true;

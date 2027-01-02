@@ -42,6 +42,11 @@ static class InputTests
     {
         try {
             Names();
+            var config = new SeatConfig { tune = "gfx=1 absolute=1 ack=1" };
+            Same(config.tune, config.LinkTune);
+            config.more = new[] { new SeatScreen() };
+            Same("gfx=1 absolute=0 ack=1", config.LinkTune);
+            config.tune = null; Same("", config.LinkTune);
             Access("C0000000/0", 0, 0, 0);
             Access("C0000000/0 80000000/0", 0, 0, 5, 0);
             Access("C0000000/0 80000000/0", 0, 5, 5, 5);

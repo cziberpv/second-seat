@@ -9,12 +9,14 @@
 #include <freerdp/input.h>
 #include <share.h>
 #include <mmsystem.h>
+#include <algorithm>
 #include <deque>
 #include <mutex>
 #include <string>
 #include "seatmic.h"
 
 static FILE* journal; static rdpContext* link; static std::mutex sending; static volatile LONG live; static LONGLONG slowest; static std::string tune; static HANDLE over;
+static struct { bool absolute; int width, height, x, y; } mouse;
 
 template <class... A> static void note(const char* f, A... a) { SYSTEMTIME t; GetLocalTime(&t); fprintf(journal, "%02u:%02u:%02u.%03u ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds); fprintf(journal, f, a...); fputc('\n', journal); fflush(journal); }
 
@@ -60,13 +62,14 @@ static BOOL ready(freerdp* i) {
     auto c = i->context; freerdp_settings_set_bool(c->settings, FreeRDP_DeactivateClientDecoding, !knob("see", 0));
     c->update->DesktopResize = [](rdpContext* c) -> BOOL { return gdi_resize(c->gdi, freerdp_settings_get_uint32(c->settings, FreeRDP_DesktopWidth), freerdp_settings_get_uint32(c->settings, FreeRDP_DesktopHeight)); };
     c->update->SetKeyboardIndicators = [](rdpContext*, UINT16 flags) -> BOOL { note("lights %x", flags); if (lights) lights(flags); return TRUE; };
-    note("connected, relative mouse %d", freerdp_settings_get_bool(c->settings, FreeRDP_HasRelativeMouseEvent)); return TRUE;
+    note("connected, relative mouse %d, using %s", freerdp_settings_get_bool(c->settings, FreeRDP_HasRelativeMouseEvent), mouse.absolute ? "absolute" : "relative"); return TRUE;
 }
 
 #define API extern "C" __declspec(dllexport)
 
 API int LinkOpen(const wchar_t* log, const wchar_t* user, const wchar_t* password, int width, int height, int scale, const wchar_t* sound, const wchar_t* mic, const wchar_t* tuning) {
     tune = utf8(tuning); if (knob("log", 0)) SetEnvironmentVariableW(L"WLOG_FILTER", L"com.freerdp.channels.rdpsnd.client:DEBUG");
+    mouse = {knob("absolute", 0) == 1 && width > 0 && height > 0, width, height, width / 2, height / 2};
     if (!journal) journal = _wfsopen(log, L"w", _SH_DENYWR); std::wstring folder = log; folder.resize(folder.find_last_of(L'\\'));
     SetEnvironmentVariableW(L"WLOG_APPENDER", L"FILE"); SetEnvironmentVariableW(L"WLOG_LEVEL", L"WARN"); SetEnvironmentVariableW(L"WLOG_FILEAPPENDER_OUTPUT_FILE_PATH", folder.c_str()); SetEnvironmentVariableW(L"WLOG_FILEAPPENDER_OUTPUT_FILE_NAME", L"freerdp.log");
     RDP_CLIENT_ENTRY_POINTS e{}; e.Version = RDP_CLIENT_INTERFACE_VERSION; e.Size = sizeof(RDP_CLIENT_ENTRY_POINTS_V1); e.ContextSize = sizeof(rdpClientContext);
@@ -108,6 +111,14 @@ API void LinkRun() {
 
 API void LinkLights(Lights tell) { lights = tell; }
 API int LinkLocks(int flags) { if (!live) return 0; Timed t; return freerdp_input_send_synchronize_event(link->input, (UINT32)flags); }
-API int LinkMouse(int flags, int x, int y) { if (!live) return 0; Timed t; return freerdp_input_send_rel_mouse_event(link->input, (UINT16)flags, (INT16)x, (INT16)y); }
+API int LinkMouse(int flags, int x, int y) {
+    if (!live) return 0;
+    Timed t;
+    if (!mouse.absolute) return freerdp_input_send_rel_mouse_event(link->input, (UINT16)flags, (INT16)x, (INT16)y);
+    mouse.x = (int)std::clamp<long long>((long long)mouse.x + x, 0, mouse.width - 1);
+    mouse.y = (int)std::clamp<long long>((long long)mouse.y + y, 0, mouse.height - 1);
+    auto send = flags & (PTR_XFLAGS_BUTTON1 | PTR_XFLAGS_BUTTON2) ? freerdp_input_send_extended_mouse_event : freerdp_input_send_mouse_event;
+    return send(link->input, (UINT16)flags, (UINT16)mouse.x, (UINT16)mouse.y);
+}
 API int LinkWheel(int flags) { if (!live) return 0; Timed t; return freerdp_input_send_mouse_event(link->input, (UINT16)flags, 0, 0); }
 API int LinkKey(int scan, int down, int repeat) { if (!live) return 0; Timed t; return freerdp_input_send_keyboard_event_ex(link->input, down != 0, repeat != 0, (UINT32)scan); }

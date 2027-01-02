@@ -129,8 +129,8 @@ static void toggleMouse(const std::wstring& pipe) {
     POINT at; if (!GetCursorPos(&at)) return;
     BYTE mode = changeMouse(pipe, at);
     if (mode != 1 && mode != 2) { note("mouse shortcut unavailable"); return; }
-    const wchar_t* text = mode == 2 ? L"Absolute" : L"Relative";
-    note("mouse %ls", text);
+    const wchar_t* text = mode == 2 ? L"Roblox \u2713" : L"Roblox \u2717";
+    note("mouse %s", mode == 2 ? "absolute" : "relative");
     static HWND label;
     if (!label) {
         int height = MulDiv(36, GetDpiForSystem(), 96), width = height * 5;
@@ -139,7 +139,7 @@ static void toggleMouse(const std::wstring& pipe) {
             width, height, nullptr, nullptr, nullptr, nullptr);
         if (!label) return;
         SetLayeredWindowAttributes(label, 0, 235, LWA_ALPHA);
-        SendMessageW(label, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), 0);
+        SendMessageW(label, WM_SETFONT, (WPARAM)CreateFontW(-height / 2, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI"), 0);
     }
     SetWindowTextW(label, text);
     if (SetTimer(label, 1, 1000, [](HWND w, UINT, UINT_PTR id, DWORD) { KillTimer(w, id); ShowWindow(w, SW_HIDE); })) ShowWindow(label, SW_SHOWNOACTIVATE);

@@ -96,6 +96,7 @@ Start-Process "$PWD\SecondSeatSetup.exe" /list -Verb RunAs -Wait; Get-Content "$
 | `sound` | A unique part of the output's name, or a list of them: `["Headphones", "Speakers"]`. Empty: the default output of the PC. `[]`: no sound. For outputs with the same name the list gives an identifier, it works too |
 | `mic` | Optional: a unique part of the microphone's name. Empty or absent: no microphone in the seat |
 | `switch` | Optional: a shortcut such as `Ctrl+Alt+F10` that sends the owner's mouse and keyboard to the seat and back. With it `devices` may be empty or hold only one of the two |
+| `mouse`, `mouseSwitch` | Optional: `absolute`, for games such as Roblox where the cursor moves but every click lands in the same spot, and a shortcut such as `Ctrl+Alt+F9` that switches it off and on inside the seat. Only with one monitor in the seat |
 | `tune` | Leave `gfx=1 ack=1`. Other values crashed things, see FINDINGS |
 | `hold`, `games` | Optional: while one of `games` runs in the seat, the file `hold` exists. For pausing background GPU jobs |
 

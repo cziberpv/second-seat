@@ -24,7 +24,7 @@ class SeatConfig : SeatScreen
     public string user, mic, hold, @switch; public object sound; public SeatScreen[] more = new SeatScreen[0]; public SeatScreen[] Screens { get { return new SeatScreen[] { this }.Concat(more).ToArray(); } }
     public string[] Sounds { get { return sound is System.Collections.IEnumerable && !(sound is string) ? ((System.Collections.IEnumerable)sound).Cast<string>().ToArray() : new[] { (string)sound ?? "" }; } }
     public string mouse, mouseSwitch;
-    internal bool Absolute { get { return more.Length == 0 && mouse == "absolute"; } }
+    internal bool Absolute { get { return more.Length == 0 && (mouse == "absolute" || mouse == null && Regex.IsMatch(tune ?? "", @"\babsolute=1\b")); } }
     internal int MouseKey
     {
         get {
